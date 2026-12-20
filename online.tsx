@@ -1,6 +1,6 @@
 import {difficulties} from './computer'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { names, teamName, type Match, type Player } from './rules'
+import { colors, names, teamName, type Match, type Player } from './rules'
 
 type Snapshot = {id:string, seat:Player, players:{name:string,online:boolean}[], ready:boolean, started:boolean, version:number, match:Match}
 export type Room = Snapshot & {busy:boolean, act:(type:'roll'|'move'|'rematch',piece?:number)=>void}
@@ -63,17 +63,17 @@ export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:(cou
     {screen==='local'?<>
       <p>Choose how many people are sharing this device.</p>
       {[2,3,4].map(count=><button key={count} className="restart seatChoice" onClick={()=>onLocal(count)}>
-        {count} players <span aria-hidden="true">{names.slice(0,count).map(name=><i key={name} className={'playerChip '+name.toLowerCase()}/>)}</span>
+        {count} players <span aria-hidden="true">{colors.slice(0,count).map(color=><i key={color} className={'playerChip '+color}/>)}</span>
       </button>)}
     </>:screen==='computer'?<>
-      <p>You play Red. Choose Yellow’s difficulty.</p>
+      <p>You play {names[0]}. Choose {names[1]}’s difficulty.</p>
       {difficulties.map(level=><button key={level} className="restart" onClick={()=>{location.hash='computer-'+level}}>{level}</button>)}
     </>:screen==='friends'?<>
     <fieldset className="mode"><legend>New room mode</legend>
       <label><input type="radio" checked={!teamUp} onChange={()=>setTeamUp(false)}/> Classic · 2–4</label>
       <label><input type="radio" checked={teamUp} onChange={()=>setTeamUp(true)}/> Team Up · 2v2</label>
     </fieldset>
-    {teamUp&&<p>First two players take Red and Yellow. The next two take Green and Blue.</p>}
+    {teamUp&&<p>First two players take {names[0]} and {names[1]}. The next two take {names[2]} and {names[3]}.</p>}
     <button className="primary" disabled={busy} onClick={()=>enter(true)}>{busy?'Creating…':'Create room'}</button><button className="restart" disabled={busy} onClick={()=>{setError('');setScreen('join')}}>Join room</button></>:
     <form onSubmit={e=>{e.preventDefault();void enter(false)}}><label htmlFor="code">Enter the host’s 6-character room code</label><input id="code" className="codeInput" value={code} onChange={e=>setCode(e.target.value.toUpperCase())} autoFocus autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={6} pattern="[A-HJ-NP-Z2-9]{6}" required/><button className="primary" disabled={busy || code.length!==6}>{busy?'Joining…':'Join room'}</button></form>}
     {error&&<p role="alert">{error}</p>}
@@ -130,7 +130,7 @@ export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactN
     {snapshot?<><p>Room code</p><strong className="roomCode">{id}</strong>
     <button className="restart" onClick={async()=>{try{await navigator.clipboard.writeText(id);setCopied(true)}catch{setError('Select the room code to copy it.')}}}>{copied?'Copied':'Copy code'}</button>
     <h2>Players · {snapshot.players.length}/4</h2>
-    {snapshot.players.map((p,i)=><div className={'row '+names[i].toLowerCase()} key={i}><i className="playerChip"/><b>{p.name}</b><span>{snapshot.match.teamUp&&teamName(i)+' · '}{names[i]}{i===0?' · Host':''} · {p.online?'Online':'Offline'}</span></div>)}
+    {snapshot.players.map((p,i)=><div className={'row '+colors[i]} key={i}><i className="playerChip"/><b>{p.name}</b><span>{snapshot.match.teamUp&&teamName(i)+' · '}{names[i]}{i===0?' · Host':''} · {p.online?'Online':'Offline'}</span></div>)}
     <p role="status">{snapshot.match.teamUp&&!snapshot.ready?'Waiting for four players to join.':snapshot.seat===0?(snapshot.ready?snapshot.match.teamUp?'Both teams are ready.':'Start now or wait for more friends.':'Waiting for a friend to join.'):'Waiting for the host to start.'}</p>
     {snapshot.seat===0&&<button className="primary" disabled={!snapshot.ready || busy} onClick={()=>act('start')}>Start game</button>}</>:
     key?<p>Reconnecting to your seat…</p>:<><p>Join the lobby to play with your friends.</p><button className="primary" disabled={busy} onClick={join}>{busy?'Joining…':'Join room'}</button></>}

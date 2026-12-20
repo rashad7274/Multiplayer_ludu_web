@@ -1,10 +1,14 @@
 export type Player = 0 | 1 | 2 | 3
 export type Match = { teamUp?: boolean, pieces: number[][], player: Player, die: number, message: string, lastRolls?: number[], sixes?: number, ranks?: Player[] }
-export const names = ['Red', 'Yellow', 'Green', 'Blue']
+export const names = ['Magma', 'Volt', 'Canopy', 'Monsoon']
+export const colors = ['red','yellow','green','blue']
+export function displayMessage(message:string){
+  return message.replace(/\b(Red|Yellow|Green|Blue)\b/g, color=>names[colors.indexOf(color.toLowerCase())])
+}
 export const quadrant = [0,2,1,3]
 export const fresh = (count=2, teamUp=false): Match => ({
   teamUp,
-  pieces: Array.from({length:count},()=>Array(4).fill(-1)), player: 0, die: 0, message: 'Red opens the game.'
+  pieces: Array.from({length:count},()=>Array(4).fill(-1)), player: 0, die: 0, message: names[0]+' opens the game.'
 })
 export function destination(position: number, die: number) {
   if (position === -1) return die === 6 ? 0 : null

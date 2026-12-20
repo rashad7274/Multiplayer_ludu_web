@@ -2,7 +2,7 @@
 import {computerChoice, difficulties, type Difficulty} from './computer'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {createRoot} from 'react-dom/client'
-import {destination, fresh, move, names, places, pieceOwner, teams, teamName, standings, quadrant, roll, safe, square, won, type Player, type Match} from './rules'
+import {colors, displayMessage, destination, fresh, move, names, places, pieceOwner, teams, teamName, standings, quadrant, roll, safe, square, won, type Player, type Match} from './rules'
 import {GameMenu, OnlineRoom, type Room} from './online'
 import './style.css'
 
@@ -12,7 +12,7 @@ function rotate([x,y]:Point): Point {return [14-y,x]}
 const track: Point[] = []
 let arc = quarter
 for(let side=0;side<4;side++){track.push(...arc); arc=arc.map(rotate)}
-const palette = ['red','green','yellow','blue']
+const palette = quadrant.map(seat=>colors[seat])
 function boardPoint(position:number, player:number): Point {
   if(position<=50) return track[square(position,player)]
   let point:Point=[position-50,7]
@@ -137,14 +137,14 @@ function Game({room,level,count=2}:{room?:Room,level?:Difficulty,count?:number})
   },[level,computerTurn,s,rolling,travel,panel])
   const ranks=standings(s)
   const watching=room && ranks.includes(room.seat)
-  const playerName=(p:number)=>level && p===1?'Computer':room?.players[p]?.name ?? names[p]
+  const playerName=(p:number)=>room?.players[p]?.name ?? names[p]
   const menuLink=<a className="backLink" href="./" onClick={()=>sessionStorage.removeItem('ludu-active-room')}>Main menu</a>
   function playerRow(p:Player){
     const rank=ranks.indexOf(p)
     const member=room?.players[p]
     return <div className={'row '+palette[quadrant[p]]} key={p}>
       <i className="playerChip" aria-hidden="true"/>
-      <b>{playerName(p)}{room?.seat===p || (level && p===0)?' (you)':''}
+      <b>{playerName(p)}{level && p===1?' (CPU)':room?.seat===p || (level && p===0)?' (you)':''}
         {member&&<small className="presence">{names[p]} · {member.online?'Online':'Offline'}</small>}
       </b>
       {rank>=0?<span className="place">{places[rank]}</span>:<span>{s.pieces[p].filter(n=>n===56).length} / 4 home</span>}
@@ -217,7 +217,7 @@ function Game({room,level,count=2}:{room?:Room,level?:Difficulty,count?:number})
     })}
     {travel&&<span ref={tokenRef} className={'piece movingGuti '+palette[quadrant[travel.player]]} aria-hidden="true"><span>{travel.piece+1}</span></span>}
     <div className="hub" aria-hidden="true"></div></div></div><div className="trayPair lower">{s.pieces.length===4&&diceTray(3)}{diceTray(1)}</div></section>
-    <aside><p className="matchMessage" role="status">{s.message}</p>
+    <aside><p className="matchMessage" role="status">{displayMessage(s.message)}</p>
     {s.teamUp && owner!==s.player && <p className="watching">{names[s.player]} is moving {names[owner]}’s guti.</p>}
     {watching&&<p className="watching">You finished {places[ranks.indexOf(room.seat)]}. Watching {playerName(s.player)}’s turn.</p>}
     <section className="players"><h3>{s.teamUp?'Team Up':ranks.length?'Live standings':'Players'}</h3>
