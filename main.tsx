@@ -1,0 +1,142 @@
+/// <reference types="vite/client" />
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {createRoot} from 'react-dom/client'
+import {destination, fresh, move, names, roll, safe, square, won, type Player, type Match} from './rules'
+import './style.css'
+
+type Point = [number, number]
+const quarter: Point[] = [[1,6],[2,6],[3,6],[4,6],[5,6],[6,5],[6,4],[6,3],[6,2],[6,1],[6,0],[7,0],[8,0]]
+function rotate([x,y]:Point): Point {return [14-y,x]}
+const track: Point[] = []
+let arc = quarter
+for(let side=0;side<4;side++){track.push(...arc); arc=arc.map(rotate)}
+const palette = ['coral','gold','ocean','mint']
+function boardPoint(position:number, player:number): Point {
+  if(position<=50) return track[square(position,player)]
+  return [player===0 ? position-50 : 64-position,7]
+}
+type Travel = {player:Player, piece:number, frames:Keyframe[], duration:number, result:Match}
+const saveKey = 'ludu-club-match-v1'
+function load(): Match {
+  try {
+    const s=JSON.parse(localStorage.getItem(saveKey) || 'null')
+    if(s && [0,1].includes(s.player) && Number.isInteger(s.die) && s.die>=0 && s.die<=6 && typeof s.message==='string' && Array.isArray(s.pieces) && s.pieces.length===2 && s.pieces.every((row:unknown)=>Array.isArray(row) && row.length===4 && row.every(p=>Number.isInteger(p)&&p>=-1&&p<=56))) return s
+  } catch {}
+  return fresh()
+}
+const pipPositions = [[], [4], [0,8], [0,4,8], [0,2,6,8], [0,2,4,6,8], [0,2,3,5,6,8]]
+function Die({value}: {value:number}){
+  return <span className="die" aria-hidden="true">{Array.from({length:9},(_,i)=><i className={pipPositions[value].includes(i)?'pip':''} key={i}/>)}</span>
+}
+function App(){
+  const [s,set]=useState(load)
+  const [panel,show]=useState<'rules'|'restart'|null>(null)
+  useEffect(()=>{try{localStorage.setItem(saveKey,JSON.stringify(s))}catch{}},[s])
+  const [rolling,setRolling]=useState<number|null>(null)
+  useEffect(()=>{
+    if(rolling===null) return
+    const timer=window.setTimeout(()=>{
+      set(prev=>roll(prev,rolling))
+      setRolling(null)
+    },window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 480)
+    return ()=>window.clearTimeout(timer)
+  },[rolling])
+  const boardRef=useRef<HTMLDivElement>(null)
+  const tokenRef=useRef<HTMLSpanElement>(null)
+  const [travel,setTravel]=useState<Travel|null>(null)
+  useLayoutEffect(()=>{
+    if(!travel || !tokenRef.current) return
+    const animation=tokenRef.current.animate(travel.frames,{
+      duration:travel.duration, fill:'both', easing:'linear'
+    })
+    animation.onfinish=()=>{
+      set(travel.result)
+      setTravel(null)
+    }
+    return ()=>{
+      animation.onfinish=null
+      animation.cancel()
+    }
+  },[travel])
+
+  function startMove(piece:number, button:HTMLButtonElement){
+    if(travel) return
+    const result=move(s,piece)
+    if(result===s) return
+    const board=boardRef.current
+    if(!board || !button.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+      set(result)
+      return
+    }
+    const bounds=board.getBoundingClientRect()
+    const origin=button.getBoundingClientRect()
+    let x=(origin.left+origin.width/2-bounds.left-board.clientLeft)*100/board.clientWidth
+    let y=(origin.top+origin.height/2-bounds.top-board.clientTop)*100/board.clientHeight
+    const frame=(left:number,top:number,scale:number):Keyframe=>({
+      left:left+'%',top:top+'%',transform:'translate(-50%, -50%) scale('+scale+')'
+    })
+    const frames=[frame(x,y,1)]
+    const from=s.pieces[s.player][piece]
+    const to=result.pieces[s.player][piece]
+    for(let position=from+1;position<=to;position++){
+      const [column,row]=boardPoint(position,s.player)
+      const endX=(column+0.5)*100/15
+      const endY=(row+0.5)*100/15
+      frames.push(frame((x+endX)/2,(y+endY)/2-0.8,1.09),frame(endX,endY,1))
+      x=endX
+      y=endY
+    }
+    setTravel({player:s.player,piece,frames,duration:from===-1?300:(to-from)*155,result})
+  }
+  const finished=won(s)
+  function diceTray(player:Player){
+    const active=s.player===player && !finished
+    const spinning=active && rolling!==null
+    const ready=active && !s.die && !spinning
+    const value=(active && s.die) || s.lastRolls?.[player] || 1
+    return <div className={'diceTray '+palette[player*2]+(ready?' ready':'')+(spinning?' spinning':'')}>
+      <span className="playerChip" aria-hidden="true"/>
+      <div className="trayLabel"><strong>{names[player]}</strong><small>{spinning?'Rolling…':ready?'Tap to roll':active&&travel?'Moving…':active?'Choose a piece':finished?'Game over':'Waiting'}</small></div>
+      <button className="rollDie" disabled={!ready} aria-label={names[player]+', roll die. Showing '+value} onClick={()=>setRolling(1+Math.floor(Math.random()*6))}>
+        <Die value={Number.isInteger(value)&&value>=1&&value<=6?value:1}/>
+      </button>
+    </div>
+  }
+  const cells=new Map<string,{p:number,i:number}[]>()
+  s.pieces.forEach((row,p)=>row.forEach((n,i)=>{
+    if(n===-1 || n===56) return
+    const point=boardPoint(n,p)
+    const key=point.join(',')
+    cells.set(key,[...(cells.get(key)||[]),{p,i}])
+  }))
+  function pawn(p:number,i:number){
+    const legal=!travel&&!!s.die&&s.player===p&&destination(s.pieces[p][i],s.die)!==null
+    return <button key={p+','+i} className={'piece '+palette[p*2]+(legal?' legal':'')} style={travel?.player===p&&travel.piece===i?{visibility:'hidden'}:undefined} disabled={!legal} aria-label={names[p]+' piece '+(i+1)} onClick={event=>startMove(i,event.currentTarget)}><span>{s.pieces[p][i]===56?'✓':i+1}</span></button>
+  }
+  return <main><header><div className="brand"><span className="brandMark"><Die value={5}/></span><h1>Ludu <em>Club</em></h1></div><button className="rulesButton" onClick={()=>show('rules')}><b aria-hidden="true">?</b> Game rules</button></header>
+    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>Pass &amp; play · 2 players</span></div>{diceTray(0)}<div className="frame"><div className="board" ref={boardRef}>
+    {palette.map((color,i)=>{
+      const p=i===0?0:i===2?1:null
+      return <div key={color} className={'yard '+color} style={{gridColumn:(i===0||i===3?'1':'10')+' / span 6',gridRow:(i<2?'1':'10')+' / span 6'}}><div className="yardInset">{[0,1,2,3].map(n=><div className="socket" key={n}>{p!==null && [-1,56].includes(s.pieces[p][n]) && pawn(p,n)}</div>)}</div></div>
+    })}
+    {Array.from({length:225},(_,k)=>{
+      const x=k%15,y=Math.floor(k/15), key=x+','+y
+      const t=track.findIndex(([a,b])=>a===x&&b===y)
+      const middle=x>=6&&x<=8&&y>=6&&y<=8
+      let color=t>=0&&t%13===0?palette[Math.floor(t/13)]:''
+      if(t<0&&!middle) color=y===7?(x<7?'coral':'ocean'):x===7?(y<7?'gold':'mint'):''
+      const pieces=cells.get(key)||[]
+      if(t<0&&!middle&&!color&&!pieces.length)return null
+      return <div key={k} className={'cell '+color+(middle?' center':'')+(t<0&&!middle&&!color?' nest':'')} style={{gridColumn:x+1,gridRow:y+1}}>
+      {t>=0&&safe(t)&&<span aria-hidden="true">✦</span>}
+      {pieces.length>0&&<div className={'pieces count'+pieces.length}>{pieces.map(({p,i})=>pawn(p,i))}</div>}</div>
+    })}
+    {travel&&<span ref={tokenRef} className={'piece movingGuti '+palette[travel.player*2]} aria-hidden="true"><span>{travel.piece+1}</span></span>}
+    <div className="hub" aria-hidden="true"><b>★</b></div></div></div>{diceTray(1)}</section>
+    <aside><p className="matchMessage" role="status">{s.message}</p>
+    {finished&&<button className="primary" onClick={()=>set(fresh())}>Play again</button>}
+    <section className="players"><h3>Players</h3>{names.map((name,p)=><div className={'row '+palette[p*2]} key={name}><i className="playerChip" aria-hidden="true"/><b>{name}</b><span>{s.pieces[p].filter(n=>n===56).length} / 4 home</span></div>)}</section><button className="restart" onClick={()=>show('restart')}>Restart match</button></aside></div>
+    {panel&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>show(null)}><h2>{panel==='rules'?'Game rules':'Restart match?'}</h2>{panel==='rules'?<p>Roll a six to bring a piece out. Move clockwise and roll again after every six. Landing on opponents sends all their pieces on that square back to the yard, except on starred squares. Pieces may share squares and pass each other. Follow your colored lane and reach the center by exact count. Finished pieces display a check in the yard. Bring all four home to win.</p>:<p>This will clear the current match for both players.</p>}<button onClick={()=>show(null)}>{panel==='rules'?'Back to game':'Keep playing'}</button>{panel==='restart'&&<button onClick={()=>{setRolling(null);setTravel(null);set(fresh());show(null)}}>Restart</button>}</dialog>}
+  </main>
+}
+createRoot(document.getElementById('root')!).render(<App/>)
