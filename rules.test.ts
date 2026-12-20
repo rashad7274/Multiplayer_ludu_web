@@ -14,14 +14,14 @@ test('captures on shared track, protects stars',()=>{
     const s=fresh()
     s.pieces[0][0]=from
     s.pieces[1][0]=target
-    assert.equal(move(roll(s,1),0).pieces[1][0],result)
+    assert.equal(roll(s,1).pieces[1][0],result)
   }
 })
 test('exact finish and victory',()=>{
   const s=fresh()
   s.pieces[0]=[56,56,56,54]
   assert.equal(destination(54,3),null)
-  const end=move(roll(s,2),3)
+  const end=roll(s,2)
   assert.ok(won(end))
   assert.equal(roll(end,6),end)
 })
@@ -34,6 +34,50 @@ test('dice trays keep each player’s last roll after a pass and a move',()=>{
 test('a four-player capture checks every opponent and preserves pieces in home lanes',()=>{
   const s=fresh(4)
   s.pieces=[[2,-1,-1,-1],[29,51,-1,-1],[42,42,-1,-1],[16,56,-1,-1]]
-  const result=move(roll(s,1),0)
+  const result=roll(s,1)
   assert.deepEqual(result.pieces,[[3,-1,-1,-1],[-1,51,-1,-1],[-1,-1,-1,-1],[-1,56,-1,-1]])
+})
+test('third six cancels only the third move, even across a saved match',()=>{
+  const first=move(roll(fresh(),6),0)
+  const second=move(roll(first,6),0)
+  const third=roll(JSON.parse(JSON.stringify(second)),6)
+  assert.equal(second.pieces[0][0],6)
+  assert.deepEqual(third.pieces,second.pieces)
+  assert.equal(third.die,0)
+  assert.equal(third.player,1)
+  assert.equal(third.sixes,0)
+})
+test('forced capture resets six streak and gives another roll',()=>{
+  const s=fresh()
+  s.sixes=2
+  s.pieces[0][0]=1
+  s.pieces[1][0]=28
+  const result=roll(s,1)
+  assert.equal(result.player,0)
+  assert.equal(result.pieces[1][0],-1)
+  assert.equal(result.die,0)
+  assert.equal(roll(result,6).sixes,1)
+})
+test('exact home gives a bonus, with manual choice preserved',()=>{
+  const s=fresh()
+  s.pieces[0]=[54,20,56,56]
+  const choice=roll(s,2)
+  assert.equal(choice.die,2)
+  const home=move(choice,0)
+  assert.equal(home.player,0)
+  assert.equal(home.pieces[0][0],56)
+  const forced=roll(home,3)
+  assert.equal(forced.pieces[0][1],23)
+  assert.equal(forced.player,1)
+})
+test('six and capture together give one bonus and no-move sixes count',()=>{
+  const s=fresh()
+  s.pieces[0]=[1,56,56,56]
+  s.pieces[1][0]=33
+  const capture=roll(s,6)
+  assert.equal(capture.player,0)
+  assert.equal(capture.pieces[1][0],-1)
+  assert.equal(roll(capture,2).player,1)
+  s.pieces[0][0]=55
+  assert.equal(roll(roll(roll(s,6),6),6).player,1)
 })

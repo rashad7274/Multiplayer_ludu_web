@@ -36,14 +36,6 @@ function Game({room}:{room?:Room}){
   const [panel,show]=useState<'rules'|'restart'|null>(null)
   useEffect(()=>{if(room)return;try{localStorage.setItem(saveKey,JSON.stringify(s))}catch{}},[s,room])
   const [rolling,setRolling]=useState<number|null>(null)
-  useEffect(()=>{
-    if(rolling===null) return
-    const timer=window.setTimeout(()=>{
-      set(prev=>roll(prev,rolling))
-      setRolling(null)
-    },window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 480)
-    return ()=>window.clearTimeout(timer)
-  },[rolling])
   const [onlineRoll,setOnlineRoll]=useState<Player|null>(null)
   const boardRef=useRef<HTMLDivElement>(null)
   const tokenRef=useRef<HTMLSpanElement>(null)
@@ -95,30 +87,40 @@ function Game({room}:{room?:Room}){
     }
     setTravel({player:s.player,piece,frames,duration:from===-1?300:(to-from)*155,result})
   }
+  // A forced move is saved with its roll. Replay both stages from that one result.
   useLayoutEffect(()=>{
-    if(!room || travel || s===room.match)return
-    const result=room.match
+    if(travel)return
+    const result=room?.match ?? (rolling===null ? s : roll(s,rolling))
+    if(result===s)return
     const face=result.lastRolls?.[s.player]
-    if(face && !s.die && JSON.stringify(roll(s,face))===JSON.stringify(result) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches){
-      setOnlineRoll(s.player)
-      const timer=window.setTimeout(()=>{setOnlineRoll(null);set(result)},480)
-      return ()=>{window.clearTimeout(timer);setOnlineRoll(null)}
-    }
+    const rolled=rolling!==null || (face && !s.die && JSON.stringify(roll(s,face))===JSON.stringify(result))
     const piece=s.pieces[s.player].findIndex((n,i)=>result.pieces[s.player][i]>n)
     const button=boardRef.current?.querySelector<HTMLButtonElement>('[data-token="'+s.player+'-'+piece+'"]')
-    if(piece>=0 && button && s.die){
-      const expected=move(s,piece)
-      if(JSON.stringify(expected)===JSON.stringify(result)){animateMove(piece,button,result);return}
+    function land(){
+      if(button && (rolled || (s.die && JSON.stringify(move(s,piece))===JSON.stringify(result)))){
+        animateMove(piece,button,result)
+      }else set(result)
     }
-    set(result)
-  },[room?.match,s,travel])
+    if(!rolled || window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+      setRolling(null)
+      land()
+      return
+    }
+    if(room)setOnlineRoll(s.player)
+    const timer=window.setTimeout(()=>{
+      setRolling(null)
+      setOnlineRoll(null)
+      land()
+    },480)
+    return ()=>{window.clearTimeout(timer);setOnlineRoll(null)}
+  },[room?.match,s,travel,rolling])
   const controlsEnabled=!room || (room.seat===s.player && !room.busy && room.match===s)
   const finished=won(s)
   function diceTray(player:Player){
     const active=s.player===player && !finished
     const spinning=active && (rolling!==null || onlineRoll===player)
     const ready=active && controlsEnabled && !travel && !s.die && !spinning
-    const value=(active && s.die) || s.lastRolls?.[player] || 1
+    const value=(travel?.result.lastRolls?.[player]) || (active && s.die) || s.lastRolls?.[player] || 1
     return <div className={'diceTray '+palette[quadrant[player]]+(ready?' ready':'')+(spinning?' spinning':'')}>
       <span className="playerChip" aria-hidden="true"/>
       <div className="trayLabel"><strong>{room?.players[player]?.name ?? names[player]}</strong><small>{spinning?'Rolling…':room && room.seat!==player && active?'Their turn':ready?'Tap to roll':active&&travel?'Moving…':active?'Choose a piece':finished?'Game over':'Waiting'}</small></div>
@@ -162,7 +164,7 @@ function Game({room}:{room?:Room}){
     {finished&&<section className={'victory '+palette[quadrant[s.player]]}><small>Match complete</small><h2>{room?.players[s.player]?.name ?? names[s.player]} wins!</h2><p>{names[s.player]} brought all four guti home.</p></section>}
     {finished&&(!room || room.seat===0)&&<button className="primary" disabled={room?.busy} onClick={()=>room?room.act('rematch'):set(fresh())}>Play again</button>}
     <section className="players"><h3>Players</h3>{names.slice(0,s.pieces.length).map((name,p)=><div className={'row '+palette[quadrant[p]]} key={name}><i className="playerChip" aria-hidden="true"/><b>{room?.players[p]?.name ?? name}{room&&<small className="presence">{name} · {room.players[p].online?'Online':'Offline'}</small>}</b><span>{s.pieces[p].filter(n=>n===56).length} / 4 home</span></div>)}</section>{room?<a className="backLink" href="./" onClick={()=>sessionStorage.removeItem('ludu-active-room')}>Main menu</a>:<><a className="backLink" href="./">Main menu</a> <button className="restart" onClick={()=>show('restart')}>Restart match</button></>}</aside></div>
-    {panel&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>show(null)}><h2>{panel==='rules'?'Game rules':'Restart match?'}</h2>{panel==='rules'?<p>Roll a six to bring a piece out. Move clockwise and roll again after every six. Landing on opponents sends all their pieces on that square back to the yard, except on starred squares. Pieces may share squares and pass each other. Follow your colored lane and reach the center by exact count. Finished pieces display a check in the yard. Bring all four home to win.</p>:<p>This will clear the current match for both players.</p>}<button onClick={()=>show(null)}>{panel==='rules'?'Back to game':'Keep playing'}</button>{panel==='restart'&&<button onClick={()=>{setRolling(null);setTravel(null);set(fresh());show(null)}}>Restart</button>}</dialog>}
+    {panel&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>show(null)}><h2>{panel==='rules'?'Game rules':'Restart match?'}</h2>{panel==='rules'?<p>Roll a six to bring a piece out. A single legal piece moves automatically. Roll again after a six, a capture, or bringing a piece home. These bonuses give one extra roll per move. A third consecutive six is cancelled and ends your turn. Landing on opponents sends all their pieces on that square back to the yard, except on starred squares. Pieces may share squares and pass each other. Follow your colored lane and reach the center by exact count. Finished pieces display a check in the yard. Bring all four home to win.</p>:<p>This will clear the current match for both players.</p>}<button onClick={()=>show(null)}>{panel==='rules'?'Back to game':'Keep playing'}</button>{panel==='restart'&&<button onClick={()=>{setRolling(null);setTravel(null);set(fresh());show(null)}}>Restart</button>}</dialog>}
   </main>
 }
 function App(){

@@ -1,5 +1,5 @@
 export type Player = 0 | 1 | 2 | 3
-export type Match = { pieces: number[][], player: Player, die: number, message: string, lastRolls?: number[] }
+export type Match = { pieces: number[][], player: Player, die: number, message: string, lastRolls?: number[], sixes?: number }
 export const names = ['Coral', 'Ocean', 'Gold', 'Mint']
 export const quadrant = [0,2,1,3]
 export const fresh = (count=2): Match => ({
@@ -17,9 +17,20 @@ export function roll(s: Match, die: number): Match {
   if (s.die || won(s) || !Number.isInteger(die) || die < 1 || die > 6) return s
   const lastRolls = s.pieces.map((_,i)=>s.lastRolls?.[i] ?? 0)
   lastRolls[s.player] = die
-  if (s.pieces[s.player].some(p => destination(p, die) !== null))
-    return {...s, lastRolls, die, message: names[s.player] + ' rolled ' + die + '. Choose a highlighted piece.'}
-  return {...s, lastRolls, player: die === 6 ? s.player : nextPlayer(s), message: names[s.player] + ' rolled ' + die + ' with no legal move.'}
+  const sixes = die === 6 ? (s.sixes ?? 0) + 1 : 0
+  const name = names[s.player]
+  if (sixes >= 3) {
+    return {...s, lastRolls, sixes:0, player:nextPlayer(s),
+      message:name + ' rolled three sixes in a row. Third roll cancelled.'}
+  }
+  const pending = {...s, lastRolls, sixes, die,
+    message:name + ' rolled ' + die + '. Choose a highlighted piece.'}
+  const legal = s.pieces[s.player].flatMap((position,i) =>
+    destination(position,die) === null ? [] : [i])
+  if (legal.length === 1) return move(pending,legal[0])
+  if (legal.length > 1) return pending
+  return {...s, lastRolls, sixes, player:die === 6 ? s.player : nextPlayer(s),
+    message:name + ' rolled ' + die + ' with no legal move.' + (die === 6 ? ' Roll again.' : '')}
 }
 export function move(s: Match, i: number): Match {
   if (!s.die || won(s) || !Number.isInteger(i) || i < 0 || i > 3) return s
@@ -28,13 +39,24 @@ export function move(s: Match, i: number): Match {
   const pieces = s.pieces.map(row => [...row])
   pieces[s.player][i] = next
   const cell = square(next, s.player)
+  let captured = 0
   if(next<=50 && !safe(cell)){
     pieces.forEach((row,opponent)=>{
-      if(opponent!==s.player) pieces[opponent]=row.map(p=>
-        p>=0 && p<=50 && square(p,opponent)===cell ? -1 : p)
+      if(opponent===s.player) return
+      pieces[opponent]=row.map(p=>{
+        if(p<0 || p>50 || square(p,opponent)!==cell) return p
+        captured++
+        return -1
+      })
     })
   }
   const win = pieces[s.player].every(p => p === 56)
-  return {...s, pieces, die: 0, player: win || s.die === 6 ? s.player : nextPlayer(s),
-    message: win ? names[s.player] + ' wins!' : names[s.player] + ' moved piece ' + (i+1) + (s.die === 6 ? ' and rolls again.' : '.')}
+  const bonus = s.die === 6 || captured > 0 || next === 56
+  let action = 'moved piece ' + (i+1)
+  if(captured) action = 'captured ' + captured + (captured===1?' piece':' pieces')
+  if(next===56) action = 'brought piece ' + (i+1) + ' home'
+  const name = names[s.player]
+  return {...s, pieces, die:0, player:win || bonus ? s.player : nextPlayer(s),
+    sixes:s.die===6 && !win ? s.sixes ?? 1 : 0,
+    message:win ? name+' wins!' : name+' '+action+(bonus?' and rolls again.':'.')}
 }
