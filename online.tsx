@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { names, type Match, type Player } from './rules'
+import { names, teamName, type Match, type Player } from './rules'
 
 type Snapshot = {id:string, seat:Player, players:{name:string,online:boolean}[], ready:boolean, started:boolean, version:number, match:Match}
 export type Room = Snapshot & {busy:boolean, act:(type:'roll'|'move'|'rematch',piece?:number)=>void}
@@ -21,6 +21,7 @@ async function request(path:string,key:string,body?:object):Promise<Snapshot>{
 const message=(error:unknown)=>error instanceof Error?error.message:'Could not connect to the room.'
 export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:()=>void}){
   const [screen,setScreen]=useState<'home'|'friends'|'join'>('home')
+  const [teamUp,setTeamUp]=useState(false)
   const [nickname,setNickname]=useState('')
   const [code,setCode]=useState('')
   const [busy,setBusy]=useState(false)
@@ -32,7 +33,7 @@ export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:()=>
       const id=code.trim().toUpperCase()
       const token=creating?newKey():localStorage.getItem(storageKey(id)) || sessionStorage.getItem(storageKey(id)) || newKey()
       if(!creating)sessionStorage.setItem(storageKey(id),token)
-      const room=await request(creating?'':'/'+id+'/join',token,{name:nickname})
+      const room=await request(creating?'':'/'+id+'/join',token,{name:nickname,teamUp:creating && teamUp})
       localStorage.setItem(storageKey(room.id),token)
       onRoom(room.id)
     }catch(e){setError(message(e))}finally{setBusy(false)}
@@ -41,7 +42,13 @@ export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:()=>
     <h1>{screen==='home'?'Ludu Club':screen==='friends'?'Play with friends':'Join room'}</h1>
     {screen!=='home'&&<label>Your nickname<input maxLength={24} value={nickname} onChange={e=>setNickname(e.target.value)} placeholder="Your name" autoComplete="nickname"/></label>}
     {screen==='home'?<><button className="primary" onClick={()=>setScreen('friends')}>Play with friends</button><button className="restart" onClick={onLocal}>Pass &amp; play</button></>:
-    screen==='friends'?<><button className="primary" disabled={busy} onClick={()=>enter(true)}>{busy?'Creating…':'Create room'}</button><button className="restart" disabled={busy} onClick={()=>{setError('');setScreen('join')}}>Join room</button></>:
+    screen==='friends'?<>
+    <fieldset className="mode"><legend>New room mode</legend>
+      <label><input type="radio" checked={!teamUp} onChange={()=>setTeamUp(false)}/> Classic · 2–4</label>
+      <label><input type="radio" checked={teamUp} onChange={()=>setTeamUp(true)}/> Team Up · 2v2</label>
+    </fieldset>
+    {teamUp&&<p>First two players take Coral and Ocean. The next two take Gold and Mint.</p>}
+    <button className="primary" disabled={busy} onClick={()=>enter(true)}>{busy?'Creating…':'Create room'}</button><button className="restart" disabled={busy} onClick={()=>{setError('');setScreen('join')}}>Join room</button></>:
     <form onSubmit={e=>{e.preventDefault();void enter(false)}}><label htmlFor="code">Enter the host’s 6-character room code</label><input id="code" className="codeInput" value={code} onChange={e=>setCode(e.target.value.toUpperCase())} autoFocus autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={6} pattern="[A-HJ-NP-Z2-9]{6}" required/><button className="primary" disabled={busy || code.length!==6}>{busy?'Joining…':'Join room'}</button></form>}
     {error&&<p role="alert">{error}</p>}
     {screen!=='home'&&<button className="menuBack" disabled={busy} onClick={()=>{setError('');setScreen(screen==='join'?'friends':'home')}}>Back</button>}
@@ -93,12 +100,12 @@ export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactN
     }catch(e){setError(message(e))}finally{lock.current=false;setBusy(false)}
   }
   if(snapshot?.started)return <>{error&&<div role="status" className="networkMessage">{error} · Reconnecting…</div>}{children({...snapshot,busy,act})}</>
-  return <main className="lobby"><section className="players onlineCard"><small>LUDU CLUB</small><h1>Private game</h1>
+  return <main className="lobby"><section className="players onlineCard"><small>LUDU CLUB</small><h1>{snapshot?.match.teamUp?'Team Up · 2v2':'Private game'}</h1>
     {snapshot?<><p>Room code</p><strong className="roomCode">{id}</strong>
     <button className="restart" onClick={async()=>{try{await navigator.clipboard.writeText(id);setCopied(true)}catch{setError('Select the room code to copy it.')}}}>{copied?'Copied':'Copy code'}</button>
     <h2>Players · {snapshot.players.length}/4</h2>
-    {snapshot.players.map((p,i)=><div className={'row '+names[i].toLowerCase()} key={i}><i className="playerChip"/><b>{p.name}</b><span>{names[i]}{i===0?' · Host':''} · {p.online?'Online':'Offline'}</span></div>)}
-    <p role="status">{snapshot.seat===0?(snapshot.ready?'Start now or wait for more friends.':'Waiting for a friend to join.'):'Waiting for the host to start.'}</p>
+    {snapshot.players.map((p,i)=><div className={'row '+names[i].toLowerCase()} key={i}><i className="playerChip"/><b>{p.name}</b><span>{snapshot.match.teamUp&&teamName(i)+' · '}{names[i]}{i===0?' · Host':''} · {p.online?'Online':'Offline'}</span></div>)}
+    <p role="status">{snapshot.match.teamUp&&!snapshot.ready?'Waiting for four players to join.':snapshot.seat===0?(snapshot.ready?snapshot.match.teamUp?'Both teams are ready.':'Start now or wait for more friends.':'Waiting for a friend to join.'):'Waiting for the host to start.'}</p>
     {snapshot.seat===0&&<button className="primary" disabled={!snapshot.ready || busy} onClick={()=>act('start')}>Start game</button>}</>:
     key?<p>Reconnecting to your seat…</p>:<><p>Join the lobby to play with your friends.</p><button className="primary" disabled={busy} onClick={join}>{busy?'Joining…':'Join room'}</button></>}
     {error&&<p role="alert">{error}</p>}<a href="./" onClick={()=>sessionStorage.removeItem('ludu-active-room')}>Main menu</a></section></main>

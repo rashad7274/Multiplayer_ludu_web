@@ -6,11 +6,13 @@ import {mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {roomsApi} from './rooms.mjs'
-import {destination,won} from '../rules.ts'
+import {destination,won,pieceOwner} from '../rules.ts'
 
 if(process.env.TEST_DATABASE_URL)process.env.DATABASE_URL=process.env.TEST_DATABASE_URL
 
-for(const count of [2,3,4]) test(count+' players can reconnect and finish a private match',async t=>{
+for(const mode of [2,3,4,'team']) test(mode+' mode can reconnect and finish a private match',async t=>{
+  const teamUp=mode==='team'
+  const count=teamUp?4:mode
   const directory=mkdtempSync(join(tmpdir(),'ludu-test-'))
   const file=process.env.TEST_DATABASE_URL ? undefined : join(directory,'rooms.sqlite')
   let service=roomsApi(file)
@@ -29,12 +31,16 @@ for(const count of [2,3,4]) test(count+' players can reconnect and finish a priv
     assert.equal(res.status,status,JSON.stringify(data))
     return data
   }
-  const host=await call('',0,{},201)
+  const host=await call('',0,{teamUp},201)
   assert.match(host.id,/^[A-HJ-NP-Z2-9]{6}$/)
   const path='/'+host.id
   await call(path+'/action',0,{type:'start',version:0},409)
   await call(path+'/action',0,{type:'roll',version:0},409)
   let room=await call(path+'/join',1,{})
+  if(teamUp){
+    assert.equal(room.ready,false)
+    await call(path+'/action',0,{type:'start',version:room.version},409)
+  }
   for(let i=2;i<count;i++) room=await call(path+'/join',i,{name:'Friend '+i})
   assert.equal(room.players.length,count)
   if(count===4)await call(path+'/join',4,{},409)
@@ -71,16 +77,22 @@ for(const count of [2,3,4]) test(count+' players can reconnect and finish a priv
       await call(path+'/action',player,{type:'move',piece:7,version:room.version},409)
       restored=true
     }
-    const piece=pieces[player].findIndex(n=>destination(n,die)!==null)
+    const piece=pieces[pieceOwner(room.match)].findIndex(n=>destination(n,die)!==null)
     room=await call(path+'/action',player,{type:die?'move':'roll',piece,version:room.version})
     const peer=await call(path,(player+1)%count)
     assert.deepEqual(peer.match,room.match)
   }
   assert.ok(restored && won(room.match))
-  assert.equal(checkedSpectator,count>2)
-  assert.equal(new Set(room.match.ranks).size,count)
-  assert.equal(room.match.player,room.match.ranks[0])
+  if(teamUp){
+    assert.equal(room.match.teamUp,true)
+    assert.ok(room.match.pieces[room.match.player^1].every(n=>n===56))
+  }else{
+    assert.equal(checkedSpectator,count>2)
+    assert.equal(new Set(room.match.ranks).size,count)
+    assert.equal(room.match.player,room.match.ranks[0])
+  }
   const rematch=await call(path+'/action',0,{type:'rematch',version:room.version})
+  assert.equal(rematch.match.teamUp,teamUp)
   assert.equal(rematch.match.ranks?.length ?? 0,0)
   assert.deepEqual(rematch.match.pieces,Array.from({length:count},()=>Array(4).fill(-1)))
 })

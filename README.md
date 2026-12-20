@@ -15,9 +15,15 @@ Open the local URL printed by Vite, usually `http://localhost:5173`. To play on 
 
 ## Play with 2–4 friends in a room
 
-All players open the same game URL and select **Play with friends**. Enter a nickname or use the assigned color name. The host chooses **Create room** and shares the six-character room code. Friends choose **Join room** and enter the code. Everyone sees the nicknames and assigned colors in the lobby. The host can start once two seats are filled, or wait for a third and fourth player. Starting locks the roster. Turns follow join order: Coral, Ocean, Gold, Mint. Roll on your own turn and tap a highlighted guti. The server chooses the die result, validates moves, and saves each accepted change. Clients check for updates roughly twice per second.
+All players open the same game URL and select **Play with friends**. Enter a nickname or use the assigned color name. The host chooses **Create room** and shares the six-character room code. Friends choose **Join room** and enter the code. Everyone sees the nicknames and assigned colors in the lobby. The host can start once two seats are filled, or wait for a third and fourth player. Starting locks the roster. Classic turns follow join order: Coral, Ocean, Gold, Mint. Roll on your own turn and tap a highlighted guti. The server chooses the die result, validates moves, and saves each accepted change. Clients check for updates roughly twice per second.
 
 Refresh the tab to resume your seat, including a pending roll. From a new tab in the same browser profile, use **Join room** with the original code to rejoin. The private seat credential stays in that browser. An inactive connection shows as offline after about 18 seconds. The seat and pending turn are reserved until that player returns. The winner screen shows the player’s nickname and color, and the host can start a rematch with the same roster. **Main menu** returns to the game mode selection.
+
+## Team Up (2v2)
+
+Select **Team Up** before creating an online room. The host and first guest play as Coral and Ocean. The next two guests take Gold and Mint. The host can start when all four seats are filled. Turns alternate between teams clockwise, starting with Coral, Gold, Ocean, then Mint. Teammates can share squares safely.
+
+After bringing all four of your pieces home, use your rolls to move your teammate’s pieces. The first team to bring all eight pieces home wins. The host can rematch with the same teams.
 
 ## How to play
 

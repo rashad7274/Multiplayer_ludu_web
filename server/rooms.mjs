@@ -21,7 +21,8 @@ export function roomsApi(file){
     await heartbeat.run(row.id,seat,now)
     const online=new Set((await db.prepare(`SELECT seat FROM ${db.presence} WHERE room=? AND seen>=?`).all(row.id,now-18000)).map(r=>r.seat))
     const players=rosterOf(row).map(({name},i)=>({name,online:online.has(i)}))
-    return {id:row.id,seat,players,ready:players.length>=2,started:!!row.started,version:row.version,match:JSON.parse(row.state)}
+    const match=JSON.parse(row.state)
+    return {id:row.id,seat,players,ready:players.length>=(match.teamUp?4:2),started:!!row.started,version:row.version,match}
   }
   async function handle(req,res,next){
     const path = req.url.split('?')[0]
@@ -52,7 +53,7 @@ export function roomsApi(file){
         let roomId
         do{
           roomId=Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join('')
-        }while(!(await insert.run(roomId,key,JSON.stringify(fresh()),Date.now(),JSON.stringify([member(key,body.name,0)]))).changes)
+        }while(!(await insert.run(roomId,key,JSON.stringify(body.teamUp===true ? fresh(4,true) : fresh()),Date.now(),JSON.stringify([member(key,body.name,0)]))).changes)
         return send(201,await snapshot(await read.get(roomId),0))
       }
       if(!id) fail(405,'Create a room first.')
@@ -73,16 +74,17 @@ export function roomsApi(file){
       if((!operation && req.method==='GET') || (operation==='join' && req.method==='POST')) return send(200,await snapshot(row,seat))
       if(operation!=='action' || req.method!=='POST') fail(405,'Unsupported room action.')
       if(roster.length<2 || row.version!==body.version) fail(409,'The room changed. Syncing the board.')
+      const state=JSON.parse(row.state)
       if(body.type==='start'){
+        if(state.teamUp && roster.length!==4)fail(409,'Team Up requires four players.')
         if(seat!==0) fail(403,'Only the host can start the game.')
-        const started=await db.prepare(`UPDATE ${db.rooms} SET started=1, state=?, version=version+1, updated=? WHERE id=? AND started=0 AND version=?`).run(JSON.stringify(fresh(roster.length)),Date.now(),id,row.version)
+        const started=await db.prepare(`UPDATE ${db.rooms} SET started=1, state=?, version=version+1, updated=? WHERE id=? AND started=0 AND version=?`).run(JSON.stringify(fresh(roster.length,state.teamUp)),Date.now(),id,row.version)
         if(!started.changes) fail(409,'The room has already changed.')
         return send(200,await snapshot(await read.get(id),seat))
       }
       if(!row.started) fail(409,'Wait for the host to start the game.')
-      const state=JSON.parse(row.state)
       let result
-      if(body.type==='rematch' && seat===0 && won(state)) result=fresh(roster.length)
+      if(body.type==='rematch' && seat===0 && won(state)) result=fresh(roster.length,state.teamUp)
       else{
         if(state.player!==seat) fail(403,'Wait for your turn.')
         if(body.type==='roll') result=roll(state,randomInt(1,7))

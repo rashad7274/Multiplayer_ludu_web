@@ -105,3 +105,30 @@ test('previously completed matches stay finished',()=>{
   assert.ok(won(old))
   assert.equal(roll(old,1),old)
 })
+test('team turns alternate clockwise and teammates can share a square',()=>{
+  let state=fresh(4,true)
+  for(const seat of [2,1,3,0]){
+    state=roll(state,1)
+    assert.equal(state.player,seat)
+  }
+  state.pieces[0][0]=1
+  state.pieces[1][0]=28
+  const result=roll(state,1)
+  assert.equal(result.pieces[1][0],28)
+  assert.equal(result.player,2)
+})
+test('a finished player helps on bonus and ordinary turns until the eighth piece finishes',()=>{
+  const state=fresh(4,true)
+  state.pieces[0]=[56,56,56,55]
+  state.pieces[1]=[56,56,54,55]
+  const help=roll(state,1)
+  assert.equal(won(help),false)
+  assert.equal(help.player,0)
+  const choice=roll(help,1)
+  const moved=move(choice,3)
+  assert.equal(moved.pieces[1][3],56)
+  assert.equal(moved.player,0)
+  const end=roll(moved,2)
+  assert.ok(won(end))
+  assert.equal(end.message,'Team A wins!')
+})

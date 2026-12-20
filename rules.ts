@@ -1,8 +1,9 @@
 export type Player = 0 | 1 | 2 | 3
-export type Match = { pieces: number[][], player: Player, die: number, message: string, lastRolls?: number[], sixes?: number, ranks?: Player[] }
+export type Match = { teamUp?: boolean, pieces: number[][], player: Player, die: number, message: string, lastRolls?: number[], sixes?: number, ranks?: Player[] }
 export const names = ['Coral', 'Ocean', 'Gold', 'Mint']
 export const quadrant = [0,2,1,3]
-export const fresh = (count=2): Match => ({
+export const fresh = (count=2, teamUp=false): Match => ({
+  teamUp,
   pieces: Array.from({length:count},()=>Array(4).fill(-1)), player: 0, die: 0, message: 'Coral opens the game.'
 })
 export function destination(position: number, die: number) {
@@ -12,15 +13,24 @@ export function destination(position: number, die: number) {
 export const square = (position: number, player: number) => (position + quadrant[player] * 13) % 52
 export const safe = (cell: number) => [0, 8].includes(cell % 13)
 export const places = ['1st','2nd','3rd','4th']
+export const teams:Player[][] = [[0,1],[2,3]]
+export const teamName = (seat:number) => seat<2 ? 'Team A' : 'Team B'
+export function pieceOwner(s:Match):Player {
+  if(s.teamUp && s.pieces[s.player].every(n=>n===56))return (s.player^1) as Player
+  return s.player
+}
 export function standings(s:Match):Player[] {
+  if(s.teamUp)return []
   if(s.ranks) return s.ranks
   // Older completed matches stored only the winner.
   return s.pieces[s.player].every(p=>p===56) ? [s.player] : []
 }
 export function won(s:Match){
+  if(s.teamUp)return teams[Math.floor(s.player/2)].every(p=>s.pieces[p].every(n=>n===56))
   return s.ranks ? s.ranks.length===s.pieces.length : standings(s).length>0
 }
 function nextPlayer(s:Match):Player {
+  if(s.teamUp)return quadrant[(quadrant[s.player]+1)%4] as Player
   for(let offset=1;offset<s.pieces.length;offset++){
     const candidate=((s.player+offset)%s.pieces.length) as Player
     if(!s.ranks?.includes(candidate))return candidate
@@ -39,7 +49,7 @@ export function roll(s: Match, die: number): Match {
   }
   const pending = {...s, lastRolls, sixes, die,
     message:name + ' rolled ' + die + '. Choose a highlighted piece.'}
-  const legal = s.pieces[s.player].flatMap((position,i) =>
+  const legal = s.pieces[pieceOwner(s)].flatMap((position,i) =>
     destination(position,die) === null ? [] : [i])
   if (legal.length === 1) return move(pending,legal[0])
   if (legal.length > 1) return pending
@@ -48,15 +58,16 @@ export function roll(s: Match, die: number): Match {
 }
 export function move(s: Match, i: number): Match {
   if (!s.die || won(s) || !Number.isInteger(i) || i < 0 || i > 3) return s
-  const next = destination(s.pieces[s.player][i], s.die)
+  const owner=pieceOwner(s)
+  const next = destination(s.pieces[owner][i], s.die)
   if (next === null) return s
   const pieces = s.pieces.map(row => [...row])
-  pieces[s.player][i] = next
-  const cell = square(next, s.player)
+  pieces[owner][i] = next
+  const cell = square(next, owner)
   let captured = 0
   if(next<=50 && !safe(cell)){
     pieces.forEach((row,opponent)=>{
-      if(opponent===s.player) return
+      if(opponent===owner || (s.teamUp && teamName(opponent)===teamName(owner))) return
       pieces[opponent]=row.map(p=>{
         if(p<0 || p>50 || square(p,opponent)!==cell) return p
         captured++
@@ -65,7 +76,10 @@ export function move(s: Match, i: number): Match {
     })
   }
   const name = names[s.player]
-  if(pieces[s.player].every(p=>p===56)){
+  if(s.teamUp && won({...s,pieces})){
+    return {...s,pieces,die:0,sixes:0,message:teamName(s.player)+' wins!'}
+  }
+  if(!s.teamUp && pieces[s.player].every(p=>p===56)){
     const ranks = [...(s.ranks ?? []),s.player]
     const player = nextPlayer(s)
     if(ranks.length===pieces.length-1){
@@ -79,6 +93,7 @@ export function move(s: Match, i: number): Match {
   let action = 'moved piece ' + (i+1)
   if(captured) action = 'captured ' + captured + (captured===1?' piece':' pieces')
   if(next===56) action = 'brought piece ' + (i+1) + ' home'
+  if(owner!==s.player) action+=' for '+names[owner]
   return {...s, pieces, die:0, player:bonus ? s.player : nextPlayer(s),
     sixes:s.die===6 ? s.sixes ?? 1 : 0,
     message:name+' '+action+(bonus?' and rolls again.':'.')}

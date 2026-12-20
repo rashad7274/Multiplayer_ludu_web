@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {createRoot} from 'react-dom/client'
-import {destination, fresh, move, names, places, standings, quadrant, roll, safe, square, won, type Player, type Match} from './rules'
+import {destination, fresh, move, names, places, pieceOwner, teams, teamName, standings, quadrant, roll, safe, square, won, type Player, type Match} from './rules'
 import {GameMenu, OnlineRoom, type Room} from './online'
 import './style.css'
 
@@ -33,6 +33,7 @@ function Die({value}: {value:number}){
 }
 function Game({room}:{room?:Room}){
   const [s,set]=useState(()=>room?.match ?? load())
+  const owner=pieceOwner(s)
   const [panel,show]=useState<'rules'|'restart'|null>(null)
   useEffect(()=>{if(room)return;try{localStorage.setItem(saveKey,JSON.stringify(s))}catch{}},[s,room])
   const [rolling,setRolling]=useState<number|null>(null)
@@ -75,17 +76,17 @@ function Game({room}:{room?:Room}){
       left:left+'%',top:top+'%',transform:'translate(-50%, -50%) scale('+scale+')'
     })
     const frames=[frame(x,y,1)]
-    const from=s.pieces[s.player][piece]
-    const to=result.pieces[s.player][piece]
+    const from=s.pieces[owner][piece]
+    const to=result.pieces[owner][piece]
     for(let position=from+1;position<=to;position++){
-      const [column,row]=boardPoint(position,s.player)
+      const [column,row]=boardPoint(position,owner)
       const endX=(column+0.5)*100/15
       const endY=(row+0.5)*100/15
       frames.push(frame((x+endX)/2,(y+endY)/2-0.8,1.09),frame(endX,endY,1))
       x=endX
       y=endY
     }
-    setTravel({player:s.player,piece,frames,duration:from===-1?300:(to-from)*155,result})
+    setTravel({player:owner,piece,frames,duration:from===-1?300:(to-from)*155,result})
   }
   // A forced move is saved with its roll. Replay both stages from that one result.
   useLayoutEffect(()=>{
@@ -94,8 +95,8 @@ function Game({room}:{room?:Room}){
     if(result===s)return
     const face=result.lastRolls?.[s.player]
     const rolled=rolling!==null || (face && !s.die && JSON.stringify(roll(s,face))===JSON.stringify(result))
-    const piece=s.pieces[s.player].findIndex((n,i)=>result.pieces[s.player][i]>n)
-    const button=boardRef.current?.querySelector<HTMLButtonElement>('[data-token="'+s.player+'-'+piece+'"]')
+    const piece=s.pieces[owner].findIndex((n,i)=>result.pieces[owner][i]>n)
+    const button=boardRef.current?.querySelector<HTMLButtonElement>('[data-token="'+owner+'-'+piece+'"]')
     function land(){
       if(button && (rolled || (s.die && JSON.stringify(move(s,piece))===JSON.stringify(result)))){
         animateMove(piece,button,result)
@@ -131,12 +132,23 @@ function Game({room}:{room?:Room}){
       {rank>=0?<span className="place">{places[rank]}</span>:<span>{s.pieces[p].filter(n=>n===56).length} / 4 home</span>}
     </div>
   }
+  function teamRows(){
+    const order=finished && s.player>=2 ? [1,0] : [0,1]
+    return order.map(index=>{
+      const members=teams[index]
+      const score=members.reduce<number>((sum,p)=>sum+s.pieces[p].filter(n=>n===56).length,0)
+      return <section className="teamScore" key={index}>
+        <h3>{teamName(members[0])} · {score}/8 home</h3>
+        {members.map(playerRow)}
+      </section>
+    })
+  }
   if(finished){
-    const winner=ranks[0]
+    const winner=s.teamUp?s.player:ranks[0]
     return <main className="lobby"><section className="players results">
       <small>MATCH RESULTS</small>
-      <h1 className={palette[quadrant[winner]]}>{playerName(winner)} wins!</h1>
-      {ranks.map(playerRow)}
+      <h1 className={palette[quadrant[winner]]}>{s.teamUp?teamName(winner):playerName(winner)} wins!</h1>
+      {s.teamUp?teamRows():ranks.map(playerRow)}
       {room && room.seat!==0?<p>Waiting for the host to start a rematch.</p>:
         <button className="primary" disabled={room?.busy} onClick={()=>room?room.act('rematch'):set(fresh())}>Play again</button>}
       {menuLink}
@@ -164,11 +176,11 @@ function Game({room}:{room?:Room}){
     cells.set(key,[...(cells.get(key)||[]),{p,i}])
   }))
   function pawn(p:number,i:number){
-    const legal=controlsEnabled&&!travel&&!!s.die&&s.player===p&&destination(s.pieces[p][i],s.die)!==null
+    const legal=controlsEnabled&&!travel&&!!s.die&&owner===p&&destination(s.pieces[p][i],s.die)!==null
     return <button key={p+','+i} data-token={p+'-'+i} className={'piece '+palette[quadrant[p]]+(legal?' legal':'')} style={travel?.player===p&&travel.piece===i?{visibility:'hidden'}:undefined} disabled={!legal} aria-label={names[p]+' piece '+(i+1)} onClick={event=>startMove(i,event.currentTarget)}><span>{s.pieces[p][i]===56?'✓':i+1}</span></button>
   }
   return <main><header><div className="brand"><span className="brandMark"><Die value={5}/></span><h1>Ludu <em>Club</em></h1></div><button className="rulesButton" onClick={()=>show('rules')}><b aria-hidden="true">?</b> Game rules</button></header>
-    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>{room?'Online · You are '+names[room.seat]:'Pass & play · 2 players'}</span></div><div className="trayPair">{diceTray(0)}{s.pieces.length>=3&&diceTray(2)}</div><div className="frame"><div className="board" ref={boardRef}>
+    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>{room?(s.teamUp?teamName(room.seat):'Online')+' · You are '+names[room.seat]:'Pass & play · 2 players'}</span></div><div className="trayPair">{diceTray(0)}{s.pieces.length>=3&&diceTray(2)}</div><div className="frame"><div className="board" ref={boardRef}>
     {palette.map((color,i)=>{
       const p=quadrant.indexOf(i)
       return <div key={color} className={'yard '+color} style={{gridColumn:(i===0||i===3?'1':'10')+' / span 6',gridRow:(i<2?'1':'10')+' / span 6'}}><div className="yardInset">{[0,1,2,3].map(n=><div className="socket" key={n}>{p<s.pieces.length && [-1,56].includes(s.pieces[p][n]) && pawn(p,n)}</div>)}</div></div>
@@ -188,14 +200,15 @@ function Game({room}:{room?:Room}){
     {travel&&<span ref={tokenRef} className={'piece movingGuti '+palette[quadrant[travel.player]]} aria-hidden="true"><span>{travel.piece+1}</span></span>}
     <div className="hub" aria-hidden="true"><b>★</b></div></div></div><div className="trayPair lower">{s.pieces.length===4&&diceTray(3)}{diceTray(1)}</div></section>
     <aside><p className="matchMessage" role="status">{s.message}</p>
+    {s.teamUp && owner!==s.player && <p className="watching">{names[s.player]} is moving {names[owner]}’s guti.</p>}
     {watching&&<p className="watching">You finished {places[ranks.indexOf(room.seat)]}. Watching {playerName(s.player)}’s turn.</p>}
-    <section className="players"><h3>{ranks.length?'Live standings':'Players'}</h3>
-      {ranks.map(playerRow)}
-      {playing.map(playerRow)}
+    <section className="players"><h3>{s.teamUp?'Team Up':ranks.length?'Live standings':'Players'}</h3>
+      {s.teamUp?teamRows():ranks.map(playerRow)}
+      {!s.teamUp&&playing.map(playerRow)}
     </section>
     {menuLink}
     {!room&&<button className="restart" onClick={()=>show('restart')}>Restart match</button>}</aside></div>
-    {panel&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>show(null)}><h2>{panel==='rules'?'Game rules':'Restart match?'}</h2>{panel==='rules'?<p>Roll a six to bring a piece out. A single legal piece moves automatically. Roll again after a six, a capture, or bringing a piece home. These bonuses give one extra roll per move. A third consecutive six is cancelled and ends your turn. Landing on opponents sends all their pieces on that square back to the yard, except on starred squares. Pieces may share squares and pass each other. Follow your colored lane and reach the center by exact count. Finished pieces display a check in the yard. Bring all four home to secure your place. Finished players watch while others continue. The last remaining player takes the final place.</p>:<p>This will clear the current match for both players.</p>}<button onClick={()=>show(null)}>{panel==='rules'?'Back to game':'Keep playing'}</button>{panel==='restart'&&<button onClick={()=>{setRolling(null);setTravel(null);set(fresh());show(null)}}>Restart</button>}</dialog>}
+    {panel&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>show(null)}><h2>{panel==='rules'?'Game rules':'Restart match?'}</h2>{panel==='rules'?<p>Roll a six to bring a piece out. A single legal piece moves automatically. Roll again after a six, a capture, or bringing a piece home. These bonuses give one extra roll per move. A third consecutive six is cancelled and ends your turn. {s.teamUp&&"Teammates share squares safely. "}Landing on opponents sends all their pieces on that square back to the yard, except on starred squares. Pieces may share squares and pass each other. Follow your colored lane and reach the center by exact count. Finished pieces display a check in the yard. {s.teamUp?"Once your four guti are home, roll on your turn to move your teammate’s guti. The first team with all eight home wins.":"Bring all four home to secure your place. Finished players watch while others continue. The last remaining player takes the final place."}</p>:<p>This will clear the current match for both players.</p>}<button onClick={()=>show(null)}>{panel==='rules'?'Back to game':'Keep playing'}</button>{panel==='restart'&&<button onClick={()=>{setRolling(null);setTravel(null);set(fresh());show(null)}}>Restart</button>}</dialog>}
   </main>
 }
 function App(){
