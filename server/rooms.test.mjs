@@ -50,9 +50,19 @@ for(const count of [2,3,4]) test(count+' players can reconnect and finish a priv
   const duplicate={type:'roll',version:room.version}
   room=await call(path+'/action',0,duplicate)
   await call(path+'/action',0,duplicate,409)
+  let checkedSpectator=false
   let restored=false
   for(let step=0;step<15000 && !won(room.match);step++){
     const {player,pieces,die}=room.match
+    if(room.match.ranks?.length && !checkedSpectator){
+      const spectator=room.match.ranks[0]
+      await service.close()
+      service=roomsApi(file)
+      assert.deepEqual((await call(path,spectator)).match,room.match)
+      await call(path+'/action',spectator,{type:'roll',version:room.version},403)
+      await call(path+'/action',0,{type:'rematch',version:room.version},player===0?409:403)
+      checkedSpectator=true
+    }
     if(die && !restored){
       await service.close()
       service=roomsApi(file)
@@ -67,6 +77,10 @@ for(const count of [2,3,4]) test(count+' players can reconnect and finish a priv
     assert.deepEqual(peer.match,room.match)
   }
   assert.ok(restored && won(room.match))
+  assert.equal(checkedSpectator,count>2)
+  assert.equal(new Set(room.match.ranks).size,count)
+  assert.equal(room.match.player,room.match.ranks[0])
   const rematch=await call(path+'/action',0,{type:'rematch',version:room.version})
+  assert.equal(rematch.match.ranks?.length ?? 0,0)
   assert.deepEqual(rematch.match.pieces,Array.from({length:count},()=>Array(4).fill(-1)))
 })

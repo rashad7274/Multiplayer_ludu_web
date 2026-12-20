@@ -81,3 +81,27 @@ test('six and capture together give one bonus and no-move sixes count',()=>{
   s.pieces[0][0]=55
   assert.equal(roll(roll(roll(s,6),6),6).player,1)
 })
+test('four players finish out of seat order, skip spectators and assign last place',()=>{
+  const s=fresh(4)
+  s.player=2
+  s.pieces=s.pieces.map(()=>[56,56,56,55])
+  const first=roll(s,1)
+  assert.deepEqual(first.ranks,[2])
+  assert.equal(first.player,3)
+  assert.equal(won(first),false)
+  const second=roll(JSON.parse(JSON.stringify(first)),1)
+  assert.deepEqual(second.ranks,[2,3])
+  assert.equal(second.player,0)
+  const passed=roll(roll(second,2),2)
+  assert.equal(passed.player,0)
+  const end=roll(passed,1)
+  assert.deepEqual(end.ranks,[2,3,0,1])
+  assert.equal(won(end),true)
+  assert.equal(roll(end,6),end)
+})
+test('previously completed matches stay finished',()=>{
+  const old=fresh(3)
+  old.pieces[0].fill(56)
+  assert.ok(won(old))
+  assert.equal(roll(old,1),old)
+})

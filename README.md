@@ -25,7 +25,7 @@ Refresh the tab to resume your seat, including a pending roll. From a new tab in
 2. A single legal guti moves automatically. When you have a choice, tap a highlighted guti. It hops along the track by the rolled count. The game skips the move if every piece is blocked by the entry or exact-finish rules.
 3. Land on an opponent to send every opposing guti on that square back to the yard. Starred squares protect their occupants. Pieces can share a square and pass each other.
 4. Roll again after a six, capture, or exact finish. Bonuses on the same move give one extra roll. A third consecutive six ends the turn without moving a piece. The first two moves stand. Each player’s die shows their most recent roll.
-5. Follow your colored home lane and reach the center by exact count. A finished guti appears in its yard with a check mark. Bring all four home to win, then select **Play again** for a rematch.
+5. Follow your colored home lane and reach the center by exact count. A finished guti appears in its yard with a check mark. Bring all four home first to win. Finished players keep watching while the other players compete for the remaining places. The last player automatically takes the final place. The host can select **Play again** after the final results appear.
 
 Open **Game rules** during a match for a reminder. In local play, **Restart match** asks for confirmation before starting over. The game respects the device’s reduced-motion preference for rolls and moves.
 
