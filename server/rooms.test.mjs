@@ -8,15 +8,17 @@ import {tmpdir} from 'node:os'
 import {roomsApi} from './rooms.mjs'
 import {destination,won} from '../rules.ts'
 
+if(process.env.TEST_DATABASE_URL)process.env.DATABASE_URL=process.env.TEST_DATABASE_URL
+
 for(const count of [2,3,4]) test(count+' players can reconnect and finish a private match',async t=>{
   const directory=mkdtempSync(join(tmpdir(),'ludu-test-'))
-  const file=join(directory,'rooms.sqlite')
+  const file=process.env.TEST_DATABASE_URL ? undefined : join(directory,'rooms.sqlite')
   let service=roomsApi(file)
   const server=createServer((req,res)=>service.handle(req,res,()=>res.end()))
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   t.after(async()=>{
     await new Promise(resolve=>server.close(resolve))
-    service.close()
+    await service.close()
     rmSync(directory,{recursive:true,force:true})
   })
   const root='http://127.0.0.1:'+server.address().port+'/api/rooms'
@@ -52,7 +54,7 @@ for(const count of [2,3,4]) test(count+' players can reconnect and finish a priv
   for(let step=0;step<15000 && !won(room.match);step++){
     const {player,pieces,die}=room.match
     if(die && !restored){
-      service.close()
+      await service.close()
       service=roomsApi(file)
       const resumed=await call(path,player)
       assert.deepEqual(resumed.match,room.match)

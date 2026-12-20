@@ -45,7 +45,15 @@ The tests cover entering the board, turn ownership, captures, safe squares, exac
 
 ## Host the online game
 
-Use a Node host with a persistent writable disk. Run `npm ci && npm run build` at build time and `npm start` as the service command. The server serves the built game and room API together. It listens on `PORT` (default 3000). Set `ROOM_DB` to a SQLite file on the persistent disk, or use the default `.ludu/rooms.sqlite`. Expose the service over HTTPS and share that public address for friends on different networks. Old rooms are cleaned up when another room is created after seven days of inactivity.
+Use a Node web service such as Render for the app and Supabase Postgres for multiplayer data. Build with `npm ci && npm run build` and start with `npm start`. The web service listens on `PORT` (default 3000). GitHub auto-deploys can update the game at the same URL while Supabase keeps the rooms and pending moves.
+
+### Connect Supabase
+
+1. Run [the schema](supabase/schema.sql) in your Supabase project's SQL Editor. It creates the private `ludu` schema. Keep this schema outside the exposed Data API schemas.
+2. In **Connect**, copy the Postgres **Session pooler** URI. Supply the database password, URL-encoding special characters. Set the URI as the Node web service’s secret environment variable `DATABASE_URL`. The server verifies TLS certificates. If your endpoint requires a private CA, supply its PEM file through Node’s `NODE_EXTRA_CA_CERTS`. [Supabase connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres)
+3. Restart the service. Create a room and join from a second browser to verify the connection. The server persists room codes, nicknames, seats, presence, dice, and match state. The existing seven-day inactive-room cleanup still applies. Browser seat credentials and same-device matches stay local.
+
+Local development uses SQLite at `.ludu/rooms.sqlite` when `DATABASE_URL` is unset. To transfer previous rooms, pause writes on the old game server, set `DATABASE_URL` in the environment on the machine holding the SQLite file, and run `npm run db:import` after applying the schema. Set `ROOM_DB` if the source file is elsewhere. The importer preserves all match and seat records, skips identical rooms, and rolls back the batch on a conflicting room code. Presence refreshes when each player reconnects. Browser seat credentials are scoped to the original site address, so keep that address for existing players to resume their seats.
 
 ## Project structure
 
@@ -56,7 +64,7 @@ Use a Node host with a persistent writable disk. Run `npm ci && npm run build` a
 | [rules.ts](rules.ts) | Match state and turn logic, including legal destinations, captures, and the win condition. |
 | [rules.test.ts](rules.test.ts) | Automated tests for the rules engine. |
 | [online.tsx](online.tsx) | Create/join screens, seat recovery, and room synchronization. |
-| [server/rooms.mjs](server/rooms.mjs) | Room API, seat authorization, version checks, and SQLite persistence. |
+| [server/rooms.mjs](server/rooms.mjs) | Room API, seat authorization, version checks, and room persistence. |
 | [server/start.mjs](server/start.mjs) | Production HTTP server for the game and room API. |
 | [server/rooms.test.mjs](server/rooms.test.mjs) | Multi-client integration test for a full online match. |
 | [vite.config.mjs](vite.config.mjs) | Mounts the room API in development and preview. |
