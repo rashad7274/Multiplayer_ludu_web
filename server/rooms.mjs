@@ -92,7 +92,13 @@ export function roomsApi(file){
       const saved=await db.prepare(`UPDATE ${db.rooms} SET state=?,version=version+1,updated=? WHERE id=? AND version=?`).run(JSON.stringify(result),Date.now(),id,row.version)
       if(!saved.changes) fail(409,'The room changed. Syncing the board.')
       send(200,await snapshot(await read.get(id),seat))
-    }catch(error){send(error.status || 500,{error:error.status?error.message:'Room service unavailable.'})}
+    }catch(error){
+      if(!error.status){
+        const code=typeof error.code==='string' && /^[A-Z0-9_]{2,64}$/.test(error.code) ? error.code : 'UNKNOWN'
+        console.error('Room service error:',code)
+      }
+      send(error.status || 500,{error:error.status?error.message:'Room service unavailable.'})
+    }
   }
   return {handle,close:()=>db.close()}
 }
