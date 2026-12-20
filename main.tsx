@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {computerChoice, difficulties, type Difficulty} from './computer'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {createRoot} from 'react-dom/client'
 import {destination, fresh, move, names, places, pieceOwner, teams, teamName, standings, quadrant, roll, safe, square, won, type Player, type Match} from './rules'
@@ -19,8 +20,7 @@ function boardPoint(position:number, player:number): Point {
   return point
 }
 type Travel = {player:Player, piece:number, frames:Keyframe[], duration:number, result:Match}
-const saveKey = 'ludu-club-match-v1'
-function load(): Match {
+function load(saveKey:string): Match {
   try {
     const s=JSON.parse(localStorage.getItem(saveKey) || 'null')
     if(s && [0,1].includes(s.player) && Number.isInteger(s.die) && s.die>=0 && s.die<=6 && typeof s.message==='string' && Array.isArray(s.pieces) && s.pieces.length===2 && s.pieces.every((row:unknown)=>Array.isArray(row) && row.length===4 && row.every(p=>Number.isInteger(p)&&p>=-1&&p<=56))) return s
@@ -31,11 +31,12 @@ const pipPositions = [[], [4], [0,8], [0,4,8], [0,2,6,8], [0,2,4,6,8], [0,2,3,5,
 function Die({value}: {value:number}){
   return <span className="die" aria-hidden="true">{Array.from({length:9},(_,i)=><i className={pipPositions[value].includes(i)?'pip':''} key={i}/>)}</span>
 }
-function Game({room}:{room?:Room}){
-  const [s,set]=useState(()=>room?.match ?? load())
+function Game({room,level}:{room?:Room,level?:Difficulty}){
+  const saveKey=level?'ludu-computer-v1-'+level:'ludu-club-match-v1'
+  const [s,set]=useState(()=>room?.match ?? load(saveKey))
   const owner=pieceOwner(s)
   const [panel,show]=useState<'rules'|'restart'|null>(null)
-  useEffect(()=>{if(room)return;try{localStorage.setItem(saveKey,JSON.stringify(s))}catch{}},[s,room])
+  useEffect(()=>{if(room)return;try{localStorage.setItem(saveKey,JSON.stringify(s))}catch{}},[s,room,saveKey])
   const [rolling,setRolling]=useState<number|null>(null)
   const [onlineRoll,setOnlineRoll]=useState<Player|null>(null)
   const boardRef=useRef<HTMLDivElement>(null)
@@ -115,18 +116,35 @@ function Game({room}:{room?:Room}){
     },480)
     return ()=>{window.clearTimeout(timer);setOnlineRoll(null)}
   },[room?.match,s,travel,rolling])
-  const controlsEnabled=!room || (room.seat===s.player && !room.busy && room.match===s)
   const finished=won(s)
+  const computerTurn=!!level && s.player===1 && !finished
+  const controlsEnabled=room ? room.seat===s.player && !room.busy && room.match===s : !computerTurn
+  useEffect(()=>{
+    if(!level || !computerTurn || rolling!==null || travel || panel)return
+    const timer=window.setTimeout(()=>{
+      if(!s.die){
+        setRolling(1+Math.floor(Math.random()*6))
+        return
+      }
+      const piece=computerChoice(s,level)
+      if(piece===null)return
+      const button=boardRef.current?.querySelector<HTMLButtonElement>('[data-token="1-'+piece+'"]')
+      const result=move(s,piece)
+      if(button)animateMove(piece,button,result)
+      else set(result)
+    },550)
+    return ()=>window.clearTimeout(timer)
+  },[level,computerTurn,s,rolling,travel,panel])
   const ranks=standings(s)
   const watching=room && ranks.includes(room.seat)
-  const playerName=(p:number)=>room?.players[p]?.name ?? names[p]
+  const playerName=(p:number)=>level && p===1?'Computer':room?.players[p]?.name ?? names[p]
   const menuLink=<a className="backLink" href="./" onClick={()=>sessionStorage.removeItem('ludu-active-room')}>Main menu</a>
   function playerRow(p:Player){
     const rank=ranks.indexOf(p)
     const member=room?.players[p]
     return <div className={'row '+palette[quadrant[p]]} key={p}>
       <i className="playerChip" aria-hidden="true"/>
-      <b>{playerName(p)}{room?.seat===p?' (you)':''}
+      <b>{playerName(p)}{room?.seat===p || (level && p===0)?' (you)':''}
         {member&&<small className="presence">{names[p]} · {member.online?'Online':'Offline'}</small>}
       </b>
       {rank>=0?<span className="place">{places[rank]}</span>:<span>{s.pieces[p].filter(n=>n===56).length} / 4 home</span>}
@@ -162,7 +180,7 @@ function Game({room}:{room?:Room}){
     const value=(travel?.result.lastRolls?.[player]) || (active && s.die) || s.lastRolls?.[player] || 1
     return <div className={'diceTray '+palette[quadrant[player]]+(ready?' ready':'')+(spinning?' spinning':'')}>
       <span className="playerChip" aria-hidden="true"/>
-      <div className="trayLabel"><strong>{room?.players[player]?.name ?? names[player]}</strong><small>{ranks.includes(player)?places[ranks.indexOf(player)]:spinning?'Rolling…':room && room.seat!==player && active?'Their turn':ready?'Tap to roll':active&&travel?'Moving…':active?'Choose a piece':finished?'Game over':'Waiting'}</small></div>
+      <div className="trayLabel"><strong>{playerName(player)}</strong><small>{ranks.includes(player)?places[ranks.indexOf(player)]:spinning?'Rolling…':active&&computerTurn?(travel?'Moving…':'Thinking…'):room && room.seat!==player && active?'Their turn':ready?'Tap to roll':active&&travel?'Moving…':active?'Choose a piece':finished?'Game over':'Waiting'}</small></div>
       <button className="rollDie" disabled={!ready} aria-label={names[player]+', roll die. Showing '+value} onClick={()=>room?room.act('roll'):setRolling(1+Math.floor(Math.random()*6))}>
         <Die value={Number.isInteger(value)&&value>=1&&value<=6?value:1}/>
       </button>
@@ -180,7 +198,7 @@ function Game({room}:{room?:Room}){
     return <button key={p+','+i} data-token={p+'-'+i} className={'piece '+palette[quadrant[p]]+(legal?' legal':'')} style={travel?.player===p&&travel.piece===i?{visibility:'hidden'}:undefined} disabled={!legal} aria-label={names[p]+' piece '+(i+1)} onClick={event=>startMove(i,event.currentTarget)}><span>{s.pieces[p][i]===56?'✓':i+1}</span></button>
   }
   return <main><header><div className="brand"><span className="brandMark"><Die value={5}/></span><h1>Ludu <em>Club</em></h1></div><button className="rulesButton" onClick={()=>show('rules')}><b aria-hidden="true">?</b> Game rules</button></header>
-    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>{room?(s.teamUp?teamName(room.seat):'Online')+' · You are '+names[room.seat]:'Pass & play · 2 players'}</span></div><div className="trayPair">{diceTray(0)}{s.pieces.length>=3&&diceTray(2)}</div><div className="frame"><div className="board" ref={boardRef}>
+    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>{room?(s.teamUp?teamName(room.seat):'Online')+' · You are '+names[room.seat]:level?'Computer · '+level:'Pass & play · 2 players'}</span></div><div className="trayPair">{diceTray(0)}{s.pieces.length>=3&&diceTray(2)}</div><div className="frame"><div className="board" ref={boardRef}>
     {palette.map((color,i)=>{
       const p=quadrant.indexOf(i)
       return <div key={color} className={'yard '+color} style={{gridColumn:(i===0||i===3?'1':'10')+' / span 6',gridRow:(i<2?'1':'10')+' / span 6'}}><div className="yardInset">{[0,1,2,3].map(n=><div className="socket" key={n}>{p<s.pieces.length && [-1,56].includes(s.pieces[p][n]) && pawn(p,n)}</div>)}</div></div>
@@ -213,14 +231,16 @@ function Game({room}:{room?:Room}){
 }
 function App(){
   const [roomId,setRoomId]=useState(()=>new URLSearchParams(location.search).get('room') || sessionStorage.getItem('ludu-active-room'))
-  const [local,setLocal]=useState(()=>location.hash==='#local')
+  const [route,setRoute]=useState(()=>location.hash)
   useEffect(()=>{
-    const sync=()=>setLocal(location.hash==='#local')
+    const sync=()=>setRoute(location.hash)
     window.addEventListener('hashchange',sync)
     return ()=>window.removeEventListener('hashchange',sync)
   },[])
   if(roomId)return <OnlineRoom id={roomId}>{room=><Game room={room}/>}</OnlineRoom>
-  if(local)return <Game/>
+  const level=difficulties.find(value=>route==='#computer-'+value)
+  if(level)return <Game key={level} level={level}/>
+  if(route==='#local')return <Game key="local"/>
   return <GameMenu onLocal={()=>{location.hash='local'}} onRoom={id=>{sessionStorage.setItem('ludu-active-room',id);setRoomId(id)}}/>
 }
 createRoot(document.getElementById('root')!).render(<App/>)

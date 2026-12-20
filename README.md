@@ -19,6 +19,10 @@ All players open the same game URL and select **Play with friends**. Enter a nic
 
 Refresh the tab to resume your seat, including a pending roll. From a new tab in the same browser profile, use **Join room** with the original code to rejoin. The private seat credential stays in that browser. An inactive connection shows as offline after about 18 seconds. The seat and pending turn are reserved until that player returns. The winner screen shows the player’s nickname and color, and the host can start a rematch with the same roster. **Main menu** returns to the game mode selection.
 
+## Play vs Computer
+
+Choose **Play vs Computer** from the main menu. You play Coral and move first. Ocean rolls and moves automatically using the same rules. Easy picks a random legal piece. Medium weighs captures, safe squares, deployment and finishing. Hard also evaluates the best reply for each possible next roll. Each difficulty saves its own match in your browser separately from pass-and-play. Reopen a difficulty to continue or use **Restart match** to begin again.
+
 ## Team Up (2v2)
 
 Select **Team Up** before creating an online room. The host and first guest play as Coral and Ocean. The next two guests take Gold and Mint. The host can start when all four seats are filled. Turns alternate between teams clockwise, starting with Coral, Gold, Ocean, then Mint. Teammates can share squares safely.

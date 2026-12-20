@@ -1,3 +1,4 @@
+import {difficulties} from './computer'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { names, teamName, type Match, type Player } from './rules'
 
@@ -20,7 +21,7 @@ async function request(path:string,key:string,body?:object):Promise<Snapshot>{
 }
 const message=(error:unknown)=>error instanceof Error?error.message:'Could not connect to the room.'
 export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:()=>void}){
-  const [screen,setScreen]=useState<'home'|'friends'|'join'>('home')
+  const [screen,setScreen]=useState<'home'|'friends'|'join'|'computer'>('home')
   const [teamUp,setTeamUp]=useState(false)
   const [nickname,setNickname]=useState('')
   const [code,setCode]=useState('')
@@ -39,9 +40,12 @@ export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:()=>
     }catch(e){setError(message(e))}finally{setBusy(false)}
   }
   return <main className="lobby"><section className="players onlineCard menuCard">
-    <h1>{screen==='home'?'Ludu Club':screen==='friends'?'Play with friends':'Join room'}</h1>
-    {screen!=='home'&&<label>Your nickname<input maxLength={24} value={nickname} onChange={e=>setNickname(e.target.value)} placeholder="Your name" autoComplete="nickname"/></label>}
-    {screen==='home'?<><button className="primary" onClick={()=>setScreen('friends')}>Play with friends</button><button className="restart" onClick={onLocal}>Pass &amp; play</button></>:
+    <h1>{screen==='computer'?'Play vs Computer':screen==='home'?'Ludu Club':screen==='friends'?'Play with friends':'Join room'}</h1>
+    {(screen==='friends'||screen==='join')&&<label>Your nickname<input maxLength={24} value={nickname} onChange={e=>setNickname(e.target.value)} placeholder="Your name" autoComplete="nickname"/></label>}
+    {screen==='computer'?<>
+      <p>You play Coral. Choose Ocean’s difficulty.</p>
+      {difficulties.map(level=><button key={level} className="restart" onClick={()=>{location.hash='computer-'+level}}>{level}</button>)}
+    </>:screen==='home'?<><button className="primary" onClick={()=>setScreen('friends')}>Play with friends</button><button className="restart" onClick={()=>setScreen('computer')}>Play vs Computer</button><button className="restart" onClick={onLocal}>Pass &amp; play</button></>:
     screen==='friends'?<>
     <fieldset className="mode"><legend>New room mode</legend>
       <label><input type="radio" checked={!teamUp} onChange={()=>setTeamUp(false)}/> Classic · 2–4</label>
