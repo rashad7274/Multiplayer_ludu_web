@@ -1,6 +1,6 @@
 # Ludu Club
 
-Ludu Club is a web game for private online rooms of 2–4 players or two-player local pass-and-play built with React, TypeScript, and Vite. Invite a friend or share a phone, tap your die, and move one of your four numbered pieces (*guti*) directly on the board. Coral plays first, followed by Ocean.
+Ludu Club is a web game for private online rooms of 2–4 players or local pass-and-play for 2–4 players built with React, TypeScript, and Vite. Invite a friend or share a phone, tap your die, and move one of your four numbered pieces (*guti*) directly on the board. Coral plays first, followed by Ocean.
 
 ## Run locally
 
@@ -18,6 +18,10 @@ Open the local URL printed by Vite, usually `http://localhost:5173`. To play on 
 All players open the same game URL and select **Play with friends**. Enter a nickname or use the assigned color name. The host chooses **Create room** and shares the six-character room code. Friends choose **Join room** and enter the code. Everyone sees the nicknames and assigned colors in the lobby. The host can start once two seats are filled, or wait for a third and fourth player. Starting locks the roster. Classic turns follow join order: Coral, Ocean, Gold, Mint. Roll on your own turn and tap a highlighted guti. The server chooses the die result, validates moves, and saves each accepted change. Clients check for updates roughly twice per second.
 
 Refresh the tab to resume your seat, including a pending roll. From a new tab in the same browser profile, use **Join room** with the original code to rejoin. The private seat credential stays in that browser. An inactive connection shows as offline after about 18 seconds. The seat and pending turn are reserved until that player returns. The winner screen shows the player’s nickname and color, and the host can start a rematch with the same roster. **Main menu** returns to the game mode selection.
+
+## Pass & play
+
+Select **Pass & play** and choose 2, 3 or 4 players. Share the device in turn. Each player count saves a separate match. Choosing the same count resumes it, and **Restart match** starts a fresh game for that group size.
 
 ## Play vs Computer
 

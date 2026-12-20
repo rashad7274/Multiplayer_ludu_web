@@ -20,20 +20,20 @@ function boardPoint(position:number, player:number): Point {
   return point
 }
 type Travel = {player:Player, piece:number, frames:Keyframe[], duration:number, result:Match}
-function load(saveKey:string): Match {
+function load(saveKey:string,count:number): Match {
   try {
     const s=JSON.parse(localStorage.getItem(saveKey) || 'null')
-    if(s && [0,1].includes(s.player) && Number.isInteger(s.die) && s.die>=0 && s.die<=6 && typeof s.message==='string' && Array.isArray(s.pieces) && s.pieces.length===2 && s.pieces.every((row:unknown)=>Array.isArray(row) && row.length===4 && row.every(p=>Number.isInteger(p)&&p>=-1&&p<=56))) return s
+    if(s && Number.isInteger(s.player) && s.player>=0 && s.player<count && Number.isInteger(s.die) && s.die>=0 && s.die<=6 && typeof s.message==='string' && Array.isArray(s.pieces) && s.pieces.length===count && s.pieces.every((row:unknown)=>Array.isArray(row) && row.length===4 && row.every(p=>Number.isInteger(p)&&p>=-1&&p<=56))) return s
   } catch {}
-  return fresh()
+  return fresh(count)
 }
 const pipPositions = [[], [4], [0,8], [0,4,8], [0,2,6,8], [0,2,4,6,8], [0,2,3,5,6,8]]
 function Die({value}: {value:number}){
   return <span className="die" aria-hidden="true">{Array.from({length:9},(_,i)=><i className={pipPositions[value].includes(i)?'pip':''} key={i}/>)}</span>
 }
-function Game({room,level}:{room?:Room,level?:Difficulty}){
-  const saveKey=level?'ludu-computer-v1-'+level:'ludu-club-match-v1'
-  const [s,set]=useState(()=>room?.match ?? load(saveKey))
+function Game({room,level,count=2}:{room?:Room,level?:Difficulty,count?:number}){
+  const saveKey=level?'ludu-computer-v1-'+level:'ludu-club-match-v1'+(count===2?'':'-'+count)
+  const [s,set]=useState(()=>room?.match ?? load(saveKey,count))
   const owner=pieceOwner(s)
   const [panel,show]=useState<'rules'|'restart'|null>(null)
   useEffect(()=>{if(room)return;try{localStorage.setItem(saveKey,JSON.stringify(s))}catch{}},[s,room,saveKey])
@@ -168,7 +168,7 @@ function Game({room,level}:{room?:Room,level?:Difficulty}){
       <h1 className={palette[quadrant[winner]]}>{s.teamUp?teamName(winner):playerName(winner)} wins!</h1>
       {s.teamUp?teamRows():ranks.map(playerRow)}
       {room && room.seat!==0?<p>Waiting for the host to start a rematch.</p>:
-        <button className="primary" disabled={room?.busy} onClick={()=>room?room.act('rematch'):set(fresh())}>Play again</button>}
+        <button className="primary" disabled={room?.busy} onClick={()=>room?room.act('rematch'):set(fresh(count))}>Play again</button>}
       {menuLink}
     </section></main>
   }
@@ -198,7 +198,7 @@ function Game({room,level}:{room?:Room,level?:Difficulty}){
     return <button key={p+','+i} data-token={p+'-'+i} className={'piece '+palette[quadrant[p]]+(legal?' legal':'')} style={travel?.player===p&&travel.piece===i?{visibility:'hidden'}:undefined} disabled={!legal} aria-label={names[p]+' piece '+(i+1)} onClick={event=>startMove(i,event.currentTarget)}><span>{s.pieces[p][i]===56?'✓':i+1}</span></button>
   }
   return <main><header><div className="brand"><span className="brandMark"><Die value={5}/></span><h1>Ludu <em>Club</em></h1></div><button className="rulesButton" onClick={()=>show('rules')}><b aria-hidden="true">?</b> Game rules</button></header>
-    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>{room?(s.teamUp?teamName(room.seat):'Online')+' · You are '+names[room.seat]:level?'Computer · '+level:'Pass & play · 2 players'}</span></div><div className="trayPair">{diceTray(0)}{s.pieces.length>=3&&diceTray(2)}</div><div className="frame"><div className="board" ref={boardRef}>
+    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>{room?(s.teamUp?teamName(room.seat):'Online')+' · You are '+names[room.seat]:level?'Computer · '+level:'Pass & play · '+count+' players'}</span></div><div className="trayPair">{diceTray(0)}{s.pieces.length>=3&&diceTray(2)}</div><div className="frame"><div className="board" ref={boardRef}>
     {palette.map((color,i)=>{
       const p=quadrant.indexOf(i)
       return <div key={color} className={'yard '+color} style={{gridColumn:(i===0||i===3?'1':'10')+' / span 6',gridRow:(i<2?'1':'10')+' / span 6'}}><div className="yardInset">{[0,1,2,3].map(n=><div className="socket" key={n}>{p<s.pieces.length && [-1,56].includes(s.pieces[p][n]) && pawn(p,n)}</div>)}</div></div>
@@ -226,7 +226,7 @@ function Game({room,level}:{room?:Room,level?:Difficulty}){
     </section>
     {menuLink}
     {!room&&<button className="restart" onClick={()=>show('restart')}>Restart match</button>}</aside></div>
-    {panel&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>show(null)}><h2>{panel==='rules'?'Game rules':'Restart match?'}</h2>{panel==='rules'?<p>Roll a six to bring a piece out. A single legal piece moves automatically. Roll again after a six, a capture, or bringing a piece home. These bonuses give one extra roll per move. A third consecutive six is cancelled and ends your turn. {s.teamUp&&"Teammates share squares safely. "}Landing on opponents sends all their pieces on that square back to the yard, except on starred squares. Pieces may share squares and pass each other. Follow your colored lane and reach the center by exact count. Finished pieces display a check in the yard. {s.teamUp?"Once your four guti are home, roll on your turn to move your teammate’s guti. The first team with all eight home wins.":"Bring all four home to secure your place. Finished players watch while others continue. The last remaining player takes the final place."}</p>:<p>This will clear the current match for both players.</p>}<button onClick={()=>show(null)}>{panel==='rules'?'Back to game':'Keep playing'}</button>{panel==='restart'&&<button onClick={()=>{setRolling(null);setTravel(null);set(fresh());show(null)}}>Restart</button>}</dialog>}
+    {panel&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>show(null)}><h2>{panel==='rules'?'Game rules':'Restart match?'}</h2>{panel==='rules'?<p>Roll a six to bring a piece out. A single legal piece moves automatically. Roll again after a six, a capture, or bringing a piece home. These bonuses give one extra roll per move. A third consecutive six is cancelled and ends your turn. {s.teamUp&&"Teammates share squares safely. "}Landing on opponents sends all their pieces on that square back to the yard, except on starred squares. Pieces may share squares and pass each other. Follow your colored lane and reach the center by exact count. Finished pieces display a check in the yard. {s.teamUp?"Once your four guti are home, roll on your turn to move your teammate’s guti. The first team with all eight home wins.":"Bring all four home to secure your place. Finished players watch while others continue. The last remaining player takes the final place."}</p>:<p>This will clear the current match for all players.</p>}<button onClick={()=>show(null)}>{panel==='rules'?'Back to game':'Keep playing'}</button>{panel==='restart'&&<button onClick={()=>{setRolling(null);setTravel(null);set(fresh(count));show(null)}}>Restart</button>}</dialog>}
   </main>
 }
 function App(){
@@ -240,7 +240,8 @@ function App(){
   if(roomId)return <OnlineRoom id={roomId}>{room=><Game room={room}/>}</OnlineRoom>
   const level=difficulties.find(value=>route==='#computer-'+value)
   if(level)return <Game key={level} level={level}/>
-  if(route==='#local')return <Game key="local"/>
-  return <GameMenu onLocal={()=>{location.hash='local'}} onRoom={id=>{sessionStorage.setItem('ludu-active-room',id);setRoomId(id)}}/>
+  const localCount=['#local','#local-3','#local-4'].indexOf(route)+2
+  if(localCount>=2)return <Game key={route} count={localCount}/>
+  return <GameMenu onLocal={count=>{location.hash=count===2?'local':'local-'+count}} onRoom={id=>{sessionStorage.setItem('ludu-active-room',id);setRoomId(id)}}/>
 }
 createRoot(document.getElementById('root')!).render(<App/>)

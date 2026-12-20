@@ -20,8 +20,8 @@ async function request(path:string,key:string,body?:object):Promise<Snapshot>{
   return result
 }
 const message=(error:unknown)=>error instanceof Error?error.message:'Could not connect to the room.'
-export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:()=>void}){
-  const [screen,setScreen]=useState<'home'|'friends'|'join'|'computer'>('home')
+export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:(count:number)=>void}){
+  const [screen,setScreen]=useState<'home'|'friends'|'join'|'computer'|'local'>('home')
   const [teamUp,setTeamUp]=useState(false)
   const [nickname,setNickname]=useState('')
   const [code,setCode]=useState('')
@@ -39,14 +39,36 @@ export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:()=>
       onRoom(room.id)
     }catch(e){setError(message(e))}finally{setBusy(false)}
   }
+  if(screen==='home')return <main className="welcome">
+    <div className="menuArt" aria-hidden="true">
+      <div className="miniBoard">
+        {['coral','gold','mint','ocean'].map(color=><div className={'miniYard '+color} key={color}>
+          <div>{[0,1,2,3].map(i=><i key={i}/>)}</div>
+        </div>)}
+        <div className="miniHub">★</div>
+      </div>
+      <div className="floatingDie">{[1,2,3,4,5].map(n=><i key={n}/>)}</div>
+    </div>
+    <section className="menuChoices">
+      <h1>Ludu <em>Club</em></h1>
+      <button onClick={()=>setScreen('friends')}>Play with friends<small>Online · Classic or 2v2</small></button>
+      <button onClick={()=>setScreen('computer')}>Play vs Computer<small>Solo · Three difficulty levels</small></button>
+      <button onClick={()=>setScreen('local')}>Pass &amp; play<small>One device · 2–4 players</small></button>
+    </section>
+  </main>
+  const titles={computer:'Play vs Computer',local:'Pass & play',friends:'Play with friends',join:'Join room'}
   return <main className="lobby"><section className="players onlineCard menuCard">
-    <h1>{screen==='computer'?'Play vs Computer':screen==='home'?'Ludu Club':screen==='friends'?'Play with friends':'Join room'}</h1>
+    <h1>{titles[screen]}</h1>
     {(screen==='friends'||screen==='join')&&<label>Your nickname<input maxLength={24} value={nickname} onChange={e=>setNickname(e.target.value)} placeholder="Your name" autoComplete="nickname"/></label>}
-    {screen==='computer'?<>
+    {screen==='local'?<>
+      <p>Choose how many people are sharing this device.</p>
+      {[2,3,4].map(count=><button key={count} className="restart seatChoice" onClick={()=>onLocal(count)}>
+        {count} players <span aria-hidden="true">{names.slice(0,count).map(name=><i key={name} className={'playerChip '+name.toLowerCase()}/>)}</span>
+      </button>)}
+    </>:screen==='computer'?<>
       <p>You play Coral. Choose Ocean’s difficulty.</p>
       {difficulties.map(level=><button key={level} className="restart" onClick={()=>{location.hash='computer-'+level}}>{level}</button>)}
-    </>:screen==='home'?<><button className="primary" onClick={()=>setScreen('friends')}>Play with friends</button><button className="restart" onClick={()=>setScreen('computer')}>Play vs Computer</button><button className="restart" onClick={onLocal}>Pass &amp; play</button></>:
-    screen==='friends'?<>
+    </>:screen==='friends'?<>
     <fieldset className="mode"><legend>New room mode</legend>
       <label><input type="radio" checked={!teamUp} onChange={()=>setTeamUp(false)}/> Classic · 2–4</label>
       <label><input type="radio" checked={teamUp} onChange={()=>setTeamUp(true)}/> Team Up · 2v2</label>
@@ -55,7 +77,7 @@ export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:()=>
     <button className="primary" disabled={busy} onClick={()=>enter(true)}>{busy?'Creating…':'Create room'}</button><button className="restart" disabled={busy} onClick={()=>{setError('');setScreen('join')}}>Join room</button></>:
     <form onSubmit={e=>{e.preventDefault();void enter(false)}}><label htmlFor="code">Enter the host’s 6-character room code</label><input id="code" className="codeInput" value={code} onChange={e=>setCode(e.target.value.toUpperCase())} autoFocus autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={6} pattern="[A-HJ-NP-Z2-9]{6}" required/><button className="primary" disabled={busy || code.length!==6}>{busy?'Joining…':'Join room'}</button></form>}
     {error&&<p role="alert">{error}</p>}
-    {screen!=='home'&&<button className="menuBack" disabled={busy} onClick={()=>{setError('');setScreen(screen==='join'?'friends':'home')}}>Back</button>}
+    <button className="menuBack" disabled={busy} onClick={()=>{setError('');setScreen(screen==='join'?'friends':'home')}}>Back</button>
   </section></main>
 }
 export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactNode}){
