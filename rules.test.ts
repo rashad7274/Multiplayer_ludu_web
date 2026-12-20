@@ -81,21 +81,30 @@ test('six and capture together give one bonus and no-move sixes count',()=>{
   s.pieces[0][0]=55
   assert.equal(roll(roll(roll(s,6),6),6).player,1)
 })
+test('classic turns go clockwise and skip empty corners',()=>{
+  for(const order of [[0,1],[0,2,1],[0,2,1,3]]){
+    let state=fresh(order.length)
+    for(const seat of [...order,0]){
+      assert.equal(state.player,seat)
+      state=roll(state,2)
+    }
+  }
+})
 test('four players finish out of seat order, skip spectators and assign last place',()=>{
   const s=fresh(4)
   s.player=2
   s.pieces=s.pieces.map(()=>[56,56,56,55])
   const first=roll(s,1)
   assert.deepEqual(first.ranks,[2])
-  assert.equal(first.player,3)
+  assert.equal(first.player,1)
   assert.equal(won(first),false)
   const second=roll(JSON.parse(JSON.stringify(first)),1)
-  assert.deepEqual(second.ranks,[2,3])
-  assert.equal(second.player,0)
+  assert.deepEqual(second.ranks,[2,1])
+  assert.equal(second.player,3)
   const passed=roll(roll(second,2),2)
-  assert.equal(passed.player,0)
+  assert.equal(passed.player,3)
   const end=roll(passed,1)
-  assert.deepEqual(end.ranks,[2,3,0,1])
+  assert.deepEqual(end.ranks,[2,1,3,0])
   assert.equal(won(end),true)
   assert.equal(roll(end,6),end)
 })

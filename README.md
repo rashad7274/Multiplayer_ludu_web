@@ -1,6 +1,6 @@
 # Ludu Club
 
-Ludu Club is a web game for private online rooms of 2–4 players or local pass-and-play for 2–4 players built with React, TypeScript, and Vite. Invite a friend or share a phone, tap your die, and move one of your four numbered pieces (*guti*) directly on the board. Coral plays first, followed by Ocean.
+Ludu Club is a web game for private online rooms of 2–4 players or local pass-and-play for 2–4 players built with React, TypeScript, and Vite. Invite a friend or share a phone, tap your die, and move one of your four numbered pieces (*guti*) directly on the board. Red plays first.
 
 ## Run locally
 
@@ -15,7 +15,7 @@ Open the local URL printed by Vite, usually `http://localhost:5173`. To play on 
 
 ## Play with 2–4 friends in a room
 
-All players open the same game URL and select **Play with friends**. Enter a nickname or use the assigned color name. The host chooses **Create room** and shares the six-character room code. Friends choose **Join room** and enter the code. Everyone sees the nicknames and assigned colors in the lobby. The host can start once two seats are filled, or wait for a third and fourth player. Starting locks the roster. Classic turns follow join order: Coral, Ocean, Gold, Mint. Roll on your own turn and tap a highlighted guti. The server chooses the die result, validates moves, and saves each accepted change. Clients check for updates roughly twice per second.
+All players open the same game URL and select **Play with friends**. Enter a nickname or use the assigned color name. The host chooses **Create room** and shares the six-character room code. Friends choose **Join room** and enter the code. Everyone sees the nicknames and assigned colors in the lobby. The host can start once two seats are filled, or wait for a third and fourth player. Starting locks the roster. Classic turns go clockwise from Red to Green, Yellow, Blue and back to Red, skipping empty corners and finished players. Roll on your own turn and tap a highlighted guti. The server chooses the die result, validates moves, and saves each accepted change. Clients check for updates roughly twice per second.
 
 Refresh the tab to resume your seat, including a pending roll. From a new tab in the same browser profile, use **Join room** with the original code to rejoin. The private seat credential stays in that browser. An inactive connection shows as offline after about 18 seconds. The seat and pending turn are reserved until that player returns. The winner screen shows the player’s nickname and color, and the host can start a rematch with the same roster. **Main menu** returns to the game mode selection.
 
@@ -25,11 +25,11 @@ Select **Pass & play** and choose 2, 3 or 4 players. Share the device in turn. E
 
 ## Play vs Computer
 
-Choose **Play vs Computer** from the main menu. You play Coral and move first. Ocean rolls and moves automatically using the same rules. Easy picks a random legal piece. Medium weighs captures, safe squares, deployment and finishing. Hard also evaluates the best reply for each possible next roll. Each difficulty saves its own match in your browser separately from pass-and-play. Reopen a difficulty to continue or use **Restart match** to begin again.
+Choose **Play vs Computer** from the main menu. You play Red and move first. Yellow rolls and moves automatically using the same rules. Easy picks a random legal piece. Medium weighs captures, safe squares, deployment and finishing. Hard also evaluates the best reply for each possible next roll. Each difficulty saves its own match in your browser separately from pass-and-play. Reopen a difficulty to continue or use **Restart match** to begin again.
 
 ## Team Up (2v2)
 
-Select **Team Up** before creating an online room. The host and first guest play as Coral and Ocean. The next two guests take Gold and Mint. The host can start when all four seats are filled. Turns alternate between teams clockwise, starting with Coral, Gold, Ocean, then Mint. Teammates can share squares safely.
+Select **Team Up** before creating an online room. The host and first guest play as Red and Yellow. The next two guests take Green and Blue. The host can start when all four seats are filled. Turns alternate between teams clockwise, starting with Red, Green, Yellow, then Blue. Teammates can share squares safely.
 
 After bringing all four of your pieces home, use your rolls to move your teammate’s pieces. The first team to bring all eight pieces home wins. The host can rematch with the same teams.
 

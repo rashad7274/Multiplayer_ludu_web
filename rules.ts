@@ -1,10 +1,10 @@
 export type Player = 0 | 1 | 2 | 3
 export type Match = { teamUp?: boolean, pieces: number[][], player: Player, die: number, message: string, lastRolls?: number[], sixes?: number, ranks?: Player[] }
-export const names = ['Coral', 'Ocean', 'Gold', 'Mint']
+export const names = ['Red', 'Yellow', 'Green', 'Blue']
 export const quadrant = [0,2,1,3]
 export const fresh = (count=2, teamUp=false): Match => ({
   teamUp,
-  pieces: Array.from({length:count},()=>Array(4).fill(-1)), player: 0, die: 0, message: 'Coral opens the game.'
+  pieces: Array.from({length:count},()=>Array(4).fill(-1)), player: 0, die: 0, message: 'Red opens the game.'
 })
 export function destination(position: number, die: number) {
   if (position === -1) return die === 6 ? 0 : null
@@ -30,10 +30,10 @@ export function won(s:Match){
   return s.ranks ? s.ranks.length===s.pieces.length : standings(s).length>0
 }
 function nextPlayer(s:Match):Player {
-  if(s.teamUp)return quadrant[(quadrant[s.player]+1)%4] as Player
-  for(let offset=1;offset<s.pieces.length;offset++){
-    const candidate=((s.player+offset)%s.pieces.length) as Player
-    if(!s.ranks?.includes(candidate))return candidate
+  for(let offset=1;offset<quadrant.length;offset++){
+    const corner=(quadrant[s.player]+offset)%quadrant.length
+    const candidate=quadrant.indexOf(corner) as Player
+    if(candidate<s.pieces.length && !s.ranks?.includes(candidate))return candidate
   }
   return s.player
 }

@@ -12,7 +12,7 @@ function rotate([x,y]:Point): Point {return [14-y,x]}
 const track: Point[] = []
 let arc = quarter
 for(let side=0;side<4;side++){track.push(...arc); arc=arc.map(rotate)}
-const palette = ['coral','gold','ocean','mint']
+const palette = ['red','green','yellow','blue']
 function boardPoint(position:number, player:number): Point {
   if(position<=50) return track[square(position,player)]
   let point:Point=[position-50,7]
@@ -208,7 +208,7 @@ function Game({room,level,count=2}:{room?:Room,level?:Difficulty,count?:number})
       const t=track.findIndex(([a,b])=>a===x&&b===y)
       const middle=x>=6&&x<=8&&y>=6&&y<=8
       let color=t>=0&&t%13===0?palette[Math.floor(t/13)]:''
-      if(t<0&&!middle) color=y===7?(x<7?'coral':'ocean'):x===7?(y<7?'gold':'mint'):''
+      if(t<0&&!middle) color=y===7?(x<7?'red':'yellow'):x===7?(y<7?'green':'blue'):''
       const pieces=cells.get(key)||[]
       if(t<0&&!middle&&!color&&!pieces.length)return null
       return <div key={k} className={'cell '+color+(middle?' center':'')+(t<0&&!middle&&!color?' nest':'')} style={{gridColumn:x+1,gridRow:y+1}}>
@@ -216,7 +216,7 @@ function Game({room,level,count=2}:{room?:Room,level?:Difficulty,count?:number})
       {pieces.length>0&&<div className={'pieces count'+pieces.length}>{pieces.map(({p,i})=>pawn(p,i))}</div>}</div>
     })}
     {travel&&<span ref={tokenRef} className={'piece movingGuti '+palette[quadrant[travel.player]]} aria-hidden="true"><span>{travel.piece+1}</span></span>}
-    <div className="hub" aria-hidden="true"><b>★</b></div></div></div><div className="trayPair lower">{s.pieces.length===4&&diceTray(3)}{diceTray(1)}</div></section>
+    <div className="hub" aria-hidden="true"></div></div></div><div className="trayPair lower">{s.pieces.length===4&&diceTray(3)}{diceTray(1)}</div></section>
     <aside><p className="matchMessage" role="status">{s.message}</p>
     {s.teamUp && owner!==s.player && <p className="watching">{names[s.player]} is moving {names[owner]}’s guti.</p>}
     {watching&&<p className="watching">You finished {places[ranks.indexOf(room.seat)]}. Watching {playerName(s.player)}’s turn.</p>}

@@ -42,10 +42,10 @@ export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:(cou
   if(screen==='home')return <main className="welcome">
     <div className="menuArt" aria-hidden="true">
       <div className="miniBoard">
-        {['coral','gold','mint','ocean'].map(color=><div className={'miniYard '+color} key={color}>
+        {['red','green','blue','yellow'].map(color=><div className={'miniYard '+color} key={color}>
           <div>{[0,1,2,3].map(i=><i key={i}/>)}</div>
         </div>)}
-        <div className="miniHub">★</div>
+        <div className="miniHub"></div>
       </div>
       <div className="floatingDie">{[1,2,3,4,5].map(n=><i key={n}/>)}</div>
     </div>
@@ -66,14 +66,14 @@ export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:(cou
         {count} players <span aria-hidden="true">{names.slice(0,count).map(name=><i key={name} className={'playerChip '+name.toLowerCase()}/>)}</span>
       </button>)}
     </>:screen==='computer'?<>
-      <p>You play Coral. Choose Ocean’s difficulty.</p>
+      <p>You play Red. Choose Yellow’s difficulty.</p>
       {difficulties.map(level=><button key={level} className="restart" onClick={()=>{location.hash='computer-'+level}}>{level}</button>)}
     </>:screen==='friends'?<>
     <fieldset className="mode"><legend>New room mode</legend>
       <label><input type="radio" checked={!teamUp} onChange={()=>setTeamUp(false)}/> Classic · 2–4</label>
       <label><input type="radio" checked={teamUp} onChange={()=>setTeamUp(true)}/> Team Up · 2v2</label>
     </fieldset>
-    {teamUp&&<p>First two players take Coral and Ocean. The next two take Gold and Mint.</p>}
+    {teamUp&&<p>First two players take Red and Yellow. The next two take Green and Blue.</p>}
     <button className="primary" disabled={busy} onClick={()=>enter(true)}>{busy?'Creating…':'Create room'}</button><button className="restart" disabled={busy} onClick={()=>{setError('');setScreen('join')}}>Join room</button></>:
     <form onSubmit={e=>{e.preventDefault();void enter(false)}}><label htmlFor="code">Enter the host’s 6-character room code</label><input id="code" className="codeInput" value={code} onChange={e=>setCode(e.target.value.toUpperCase())} autoFocus autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={6} pattern="[A-HJ-NP-Z2-9]{6}" required/><button className="primary" disabled={busy || code.length!==6}>{busy?'Joining…':'Join room'}</button></form>}
     {error&&<p role="alert">{error}</p>}
