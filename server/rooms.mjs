@@ -1,0 +1,74 @@
+import { randomBytes, randomInt, createHash } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { fresh, move, roll, won } from '../rules.ts'
+
+const hash = token => createHash('sha256').update(token).digest('hex')
+function fail(status,message){ throw Object.assign(new Error(message),{status}) }
+
+export function roomsApi(file = process.env.ROOM_DB || '.ludu/rooms.sqlite'){
+  if(file !== ':memory:') mkdirSync(dirname(file),{recursive:true})
+  const db = new DatabaseSync(file)
+  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, host TEXT NOT NULL, guest TEXT, version INTEGER NOT NULL, state TEXT NOT NULL, updated INTEGER NOT NULL)')
+  const read = db.prepare('SELECT * FROM rooms WHERE id=?')
+  const snapshot = (row,seat) => ({id:row.id,seat,ready:!!row.guest,version:row.version,match:JSON.parse(row.state)})
+  async function handle(req,res,next){
+    const path = req.url.split('?')[0]
+    if(!path.startsWith('/api/')) return next()
+    const send = (status,value)=>{
+      res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'})
+      res.end(JSON.stringify(value))
+    }
+    try {
+      const route = /^\/api\/rooms(?:\/([a-f0-9]{24})(?:\/(join|action))?)?$/.exec(path)
+      if(!route) fail(404,'Unknown room address.')
+      const [,id,operation] = route
+      const token = /^Bearer ([a-f0-9]{48})$/.exec(req.headers.authorization || '')?.[1]
+      if(!token) fail(401,'A room seat is required.')
+      const key = hash(token)
+      let body = {}
+      if(req.method === 'POST'){
+        let raw=''
+        for await(const chunk of req){
+          raw+=chunk
+          if(raw.length>2048) fail(413,'Request is too large.')
+        }
+        try{body=JSON.parse(raw || '{}')}catch{fail(400,'Invalid request.')}
+        if(!body || typeof body!=='object') fail(400,'Invalid request.')
+      }
+      if(!id && req.method==='POST'){
+        db.prepare('DELETE FROM rooms WHERE updated < ?').run(Date.now()-7*86400000)
+        const roomId=randomBytes(12).toString('hex')
+        db.prepare('INSERT INTO rooms VALUES(?,?,NULL,0,?,?)').run(roomId,key,JSON.stringify(fresh()),Date.now())
+        return send(201,snapshot(read.get(roomId),0))
+      }
+      if(!id) fail(405,'Create a room first.')
+      let row=read.get(id)
+      if(!row) fail(404,'This room has expired or the link is incorrect.')
+      if(operation==='join' && req.method==='POST' && key!==row.host && key!==row.guest){
+        const joined=db.prepare('UPDATE rooms SET guest=?, version=version+1, updated=? WHERE id=? AND guest IS NULL').run(key,Date.now(),id)
+        if(!joined.changes) fail(409,'Both seats in this room are taken.')
+        row=read.get(id)
+      }
+      const seat=key===row.host?0:key===row.guest?1:null
+      if(seat===null) fail(403,'This browser does not have a seat in this room.')
+      if((!operation && req.method==='GET') || (operation==='join' && req.method==='POST')) return send(200,snapshot(row,seat))
+      if(operation!=='action' || req.method!=='POST') fail(405,'Unsupported room action.')
+      if(!row.guest || row.version!==body.version) fail(409,'The room changed. Syncing the board.')
+      const state=JSON.parse(row.state)
+      let result
+      if(body.type==='rematch' && seat===0 && won(state)) result=fresh()
+      else{
+        if(state.player!==seat) fail(403,'Wait for your turn.')
+        if(body.type==='roll') result=roll(state,randomInt(1,7))
+        else if(body.type==='move') result=move(state,body.piece)
+      }
+      if(!result || result===state) fail(409,'That move is unavailable.')
+      const saved=db.prepare('UPDATE rooms SET state=?,version=version+1,updated=? WHERE id=? AND version=?').run(JSON.stringify(result),Date.now(),id,row.version)
+      if(!saved.changes) fail(409,'The room changed. Syncing the board.')
+      send(200,snapshot(read.get(id),seat))
+    }catch(error){send(error.status || 500,{error:error.status?error.message:'Room service unavailable.'})}
+  }
+  return {handle,close:()=>db.close()}
+}

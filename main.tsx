@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {createRoot} from 'react-dom/client'
 import {destination, fresh, move, names, roll, safe, square, won, type Player, type Match} from './rules'
+import {CreateRoom, OnlineRoom, type Room} from './online'
 import './style.css'
 
 type Point = [number, number]
@@ -28,10 +29,10 @@ const pipPositions = [[], [4], [0,8], [0,4,8], [0,2,6,8], [0,2,4,6,8], [0,2,3,5,
 function Die({value}: {value:number}){
   return <span className="die" aria-hidden="true">{Array.from({length:9},(_,i)=><i className={pipPositions[value].includes(i)?'pip':''} key={i}/>)}</span>
 }
-function App(){
-  const [s,set]=useState(load)
+function Game({room}:{room?:Room}){
+  const [s,set]=useState(()=>room?.match ?? load())
   const [panel,show]=useState<'rules'|'restart'|null>(null)
-  useEffect(()=>{try{localStorage.setItem(saveKey,JSON.stringify(s))}catch{}},[s])
+  useEffect(()=>{if(room)return;try{localStorage.setItem(saveKey,JSON.stringify(s))}catch{}},[s,room])
   const [rolling,setRolling]=useState<number|null>(null)
   useEffect(()=>{
     if(rolling===null) return
@@ -41,6 +42,7 @@ function App(){
     },window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 480)
     return ()=>window.clearTimeout(timer)
   },[rolling])
+  const [onlineRoll,setOnlineRoll]=useState<Player|null>(null)
   const boardRef=useRef<HTMLDivElement>(null)
   const tokenRef=useRef<HTMLSpanElement>(null)
   const [travel,setTravel]=useState<Travel|null>(null)
@@ -60,9 +62,12 @@ function App(){
   },[travel])
 
   function startMove(piece:number, button:HTMLButtonElement){
-    if(travel) return
+    if(travel)return
+    if(room){room.act('move',piece);return}
     const result=move(s,piece)
-    if(result===s) return
+    if(result!==s) animateMove(piece,button,result)
+  }
+  function animateMove(piece:number,button:HTMLButtonElement,result:Match){
     const board=boardRef.current
     if(!board || !button.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches){
       set(result)
@@ -88,16 +93,34 @@ function App(){
     }
     setTravel({player:s.player,piece,frames,duration:from===-1?300:(to-from)*155,result})
   }
+  useLayoutEffect(()=>{
+    if(!room || travel || s===room.match)return
+    const result=room.match
+    const face=result.lastRolls?.[s.player]
+    if(face && !s.die && JSON.stringify(roll(s,face))===JSON.stringify(result) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+      setOnlineRoll(s.player)
+      const timer=window.setTimeout(()=>{setOnlineRoll(null);set(result)},480)
+      return ()=>{window.clearTimeout(timer);setOnlineRoll(null)}
+    }
+    const piece=s.pieces[s.player].findIndex((n,i)=>result.pieces[s.player][i]>n)
+    const button=boardRef.current?.querySelector<HTMLButtonElement>('[data-token="'+s.player+'-'+piece+'"]')
+    if(piece>=0 && button && s.die){
+      const expected=move(s,piece)
+      if(JSON.stringify(expected)===JSON.stringify(result)){animateMove(piece,button,result);return}
+    }
+    set(result)
+  },[room?.match,s,travel])
+  const controlsEnabled=!room || (room.seat===s.player && !room.busy && room.match===s)
   const finished=won(s)
   function diceTray(player:Player){
     const active=s.player===player && !finished
-    const spinning=active && rolling!==null
-    const ready=active && !s.die && !spinning
+    const spinning=active && (rolling!==null || onlineRoll===player)
+    const ready=active && controlsEnabled && !travel && !s.die && !spinning
     const value=(active && s.die) || s.lastRolls?.[player] || 1
     return <div className={'diceTray '+palette[player*2]+(ready?' ready':'')+(spinning?' spinning':'')}>
       <span className="playerChip" aria-hidden="true"/>
-      <div className="trayLabel"><strong>{names[player]}</strong><small>{spinning?'Rolling…':ready?'Tap to roll':active&&travel?'Moving…':active?'Choose a piece':finished?'Game over':'Waiting'}</small></div>
-      <button className="rollDie" disabled={!ready} aria-label={names[player]+', roll die. Showing '+value} onClick={()=>setRolling(1+Math.floor(Math.random()*6))}>
+      <div className="trayLabel"><strong>{names[player]}</strong><small>{spinning?'Rolling…':room && room.seat!==player && active?'Their turn':ready?'Tap to roll':active&&travel?'Moving…':active?'Choose a piece':finished?'Game over':'Waiting'}</small></div>
+      <button className="rollDie" disabled={!ready} aria-label={names[player]+', roll die. Showing '+value} onClick={()=>room?room.act('roll'):setRolling(1+Math.floor(Math.random()*6))}>
         <Die value={Number.isInteger(value)&&value>=1&&value<=6?value:1}/>
       </button>
     </div>
@@ -110,11 +133,11 @@ function App(){
     cells.set(key,[...(cells.get(key)||[]),{p,i}])
   }))
   function pawn(p:number,i:number){
-    const legal=!travel&&!!s.die&&s.player===p&&destination(s.pieces[p][i],s.die)!==null
-    return <button key={p+','+i} className={'piece '+palette[p*2]+(legal?' legal':'')} style={travel?.player===p&&travel.piece===i?{visibility:'hidden'}:undefined} disabled={!legal} aria-label={names[p]+' piece '+(i+1)} onClick={event=>startMove(i,event.currentTarget)}><span>{s.pieces[p][i]===56?'✓':i+1}</span></button>
+    const legal=controlsEnabled&&!travel&&!!s.die&&s.player===p&&destination(s.pieces[p][i],s.die)!==null
+    return <button key={p+','+i} data-token={p+'-'+i} className={'piece '+palette[p*2]+(legal?' legal':'')} style={travel?.player===p&&travel.piece===i?{visibility:'hidden'}:undefined} disabled={!legal} aria-label={names[p]+' piece '+(i+1)} onClick={event=>startMove(i,event.currentTarget)}><span>{s.pieces[p][i]===56?'✓':i+1}</span></button>
   }
   return <main><header><div className="brand"><span className="brandMark"><Die value={5}/></span><h1>Ludu <em>Club</em></h1></div><button className="rulesButton" onClick={()=>show('rules')}><b aria-hidden="true">?</b> Game rules</button></header>
-    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>Pass &amp; play · 2 players</span></div>{diceTray(0)}<div className="frame"><div className="board" ref={boardRef}>
+    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>{room?'Online · You are '+names[room.seat]:'Pass & play · 2 players'}</span></div>{diceTray(0)}<div className="frame"><div className="board" ref={boardRef}>
     {palette.map((color,i)=>{
       const p=i===0?0:i===2?1:null
       return <div key={color} className={'yard '+color} style={{gridColumn:(i===0||i===3?'1':'10')+' / span 6',gridRow:(i<2?'1':'10')+' / span 6'}}><div className="yardInset">{[0,1,2,3].map(n=><div className="socket" key={n}>{p!==null && [-1,56].includes(s.pieces[p][n]) && pawn(p,n)}</div>)}</div></div>
@@ -134,9 +157,10 @@ function App(){
     {travel&&<span ref={tokenRef} className={'piece movingGuti '+palette[travel.player*2]} aria-hidden="true"><span>{travel.piece+1}</span></span>}
     <div className="hub" aria-hidden="true"><b>★</b></div></div></div>{diceTray(1)}</section>
     <aside><p className="matchMessage" role="status">{s.message}</p>
-    {finished&&<button className="primary" onClick={()=>set(fresh())}>Play again</button>}
-    <section className="players"><h3>Players</h3>{names.map((name,p)=><div className={'row '+palette[p*2]} key={name}><i className="playerChip" aria-hidden="true"/><b>{name}</b><span>{s.pieces[p].filter(n=>n===56).length} / 4 home</span></div>)}</section><button className="restart" onClick={()=>show('restart')}>Restart match</button></aside></div>
+    {finished&&(!room || room.seat===0)&&<button className="primary" disabled={room?.busy} onClick={()=>room?room.act('rematch'):set(fresh())}>Play again</button>}
+    <section className="players"><h3>Players</h3>{names.map((name,p)=><div className={'row '+palette[p*2]} key={name}><i className="playerChip" aria-hidden="true"/><b>{name}</b><span>{s.pieces[p].filter(n=>n===56).length} / 4 home</span></div>)}</section>{room?<a className="backLink" href="./">Back to local game</a>:<><CreateRoom/><button className="restart" onClick={()=>show('restart')}>Restart match</button></>}</aside></div>
     {panel&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>show(null)}><h2>{panel==='rules'?'Game rules':'Restart match?'}</h2>{panel==='rules'?<p>Roll a six to bring a piece out. Move clockwise and roll again after every six. Landing on opponents sends all their pieces on that square back to the yard, except on starred squares. Pieces may share squares and pass each other. Follow your colored lane and reach the center by exact count. Finished pieces display a check in the yard. Bring all four home to win.</p>:<p>This will clear the current match for both players.</p>}<button onClick={()=>show(null)}>{panel==='rules'?'Back to game':'Keep playing'}</button>{panel==='restart'&&<button onClick={()=>{setRolling(null);setTravel(null);set(fresh());show(null)}}>Restart</button>}</dialog>}
   </main>
 }
-createRoot(document.getElementById('root')!).render(<App/>)
+const roomId=new URLSearchParams(location.search).get('room')
+createRoot(document.getElementById('root')!).render(roomId ? <OnlineRoom id={roomId}>{room=><Game room={room}/>}</OnlineRoom> : <Game/>)

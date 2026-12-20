@@ -1,0 +1,59 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createServer} from 'node:http'
+import {randomBytes} from 'node:crypto'
+import {mkdtempSync,rmSync} from 'node:fs'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {roomsApi} from './rooms.mjs'
+import {destination,won} from '../rules.ts'
+
+test('two browsers can reconnect and finish a private match',async t=>{
+  const directory=mkdtempSync(join(tmpdir(),'ludu-test-'))
+  const file=join(directory,'rooms.sqlite')
+  let service=roomsApi(file)
+  const server=createServer((req,res)=>service.handle(req,res,()=>res.end()))
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  t.after(async()=>{
+    await new Promise(resolve=>server.close(resolve))
+    service.close()
+    rmSync(directory,{recursive:true,force:true})
+  })
+  const root='http://127.0.0.1:'+server.address().port+'/api/rooms'
+  const keys=Array.from({length:3},()=>randomBytes(24).toString('hex'))
+  async function call(path,seat,body,status=200){
+    const res=await fetch(root+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+keys[seat]},body:body&&JSON.stringify(body)})
+    const data=await res.json()
+    assert.equal(res.status,status,JSON.stringify(data))
+    return data
+  }
+  const host=await call('',0,{},201)
+  const path='/'+host.id
+  await call(path+'/action',0,{type:'roll',version:0},409)
+  let room=await call(path+'/join',1,{})
+  await call(path+'/join',2,{},409)
+  await call(path,2,undefined,403)
+  await call(path+'/action',1,{type:'roll',version:room.version},403)
+  const duplicate={type:'roll',version:room.version}
+  room=await call(path+'/action',0,duplicate)
+  await call(path+'/action',0,duplicate,409)
+  let restored=false
+  for(let step=0;step<15000 && !won(room.match);step++){
+    const {player,pieces,die}=room.match
+    if(die && !restored){
+      service.close()
+      service=roomsApi(file)
+      const resumed=await call(path,player)
+      assert.deepEqual(resumed.match,room.match)
+      await call(path+'/action',player,{type:'move',piece:7,version:room.version},409)
+      restored=true
+    }
+    const piece=pieces[player].findIndex(n=>destination(n,die)!==null)
+    room=await call(path+'/action',player,{type:die?'move':'roll',piece,version:room.version})
+    const peer=await call(path,1-player)
+    assert.deepEqual(peer.match,room.match)
+  }
+  assert.ok(restored && won(room.match))
+  const rematch=await call(path+'/action',0,{type:'rematch',version:room.version})
+  assert.deepEqual(rematch.match.pieces,[[-1,-1,-1,-1],[-1,-1,-1,-1]])
+})
