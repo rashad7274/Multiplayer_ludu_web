@@ -11,8 +11,18 @@ export function roomsApi(file = process.env.ROOM_DB || '.ludu/rooms.sqlite'){
   if(file !== ':memory:') mkdirSync(dirname(file),{recursive:true})
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, host TEXT NOT NULL, guest TEXT, version INTEGER NOT NULL, state TEXT NOT NULL, updated INTEGER NOT NULL)')
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    if(!db.prepare('PRAGMA table_info(rooms)').all().some(column=>column.name==='started')){
+      db.exec('ALTER TABLE rooms ADD COLUMN started INTEGER NOT NULL DEFAULT 0')
+      db.exec('UPDATE rooms SET started=1 WHERE guest IS NOT NULL')
+    }
+    db.exec('COMMIT')
+  }catch(error){db.exec('ROLLBACK');throw error}
+  const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  const insert=db.prepare('INSERT INTO rooms(id,host,version,state,updated) VALUES(?,?,0,?,?) ON CONFLICT(id) DO NOTHING')
   const read = db.prepare('SELECT * FROM rooms WHERE id=?')
-  const snapshot = (row,seat) => ({id:row.id,seat,ready:!!row.guest,version:row.version,match:JSON.parse(row.state)})
+  const snapshot = (row,seat) => ({id:row.id,seat,ready:!!row.guest,started:!!row.started,version:row.version,match:JSON.parse(row.state)})
   async function handle(req,res,next){
     const path = req.url.split('?')[0]
     if(!path.startsWith('/api/')) return next()
@@ -21,7 +31,7 @@ export function roomsApi(file = process.env.ROOM_DB || '.ludu/rooms.sqlite'){
       res.end(JSON.stringify(value))
     }
     try {
-      const route = /^\/api\/rooms(?:\/([a-f0-9]{24})(?:\/(join|action))?)?$/.exec(path)
+      const route = /^\/api\/rooms(?:\/([a-f0-9]{24}|[A-HJ-NP-Z2-9]{6})(?:\/(join|action))?)?$/.exec(path)
       if(!route) fail(404,'Unknown room address.')
       const [,id,operation] = route
       const token = /^Bearer ([a-f0-9]{48})$/.exec(req.headers.authorization || '')?.[1]
@@ -39,13 +49,15 @@ export function roomsApi(file = process.env.ROOM_DB || '.ludu/rooms.sqlite'){
       }
       if(!id && req.method==='POST'){
         db.prepare('DELETE FROM rooms WHERE updated < ?').run(Date.now()-7*86400000)
-        const roomId=randomBytes(12).toString('hex')
-        db.prepare('INSERT INTO rooms VALUES(?,?,NULL,0,?,?)').run(roomId,key,JSON.stringify(fresh()),Date.now())
+        let roomId
+        do{
+          roomId=Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join('')
+        }while(!insert.run(roomId,key,JSON.stringify(fresh()),Date.now()).changes)
         return send(201,snapshot(read.get(roomId),0))
       }
       if(!id) fail(405,'Create a room first.')
       let row=read.get(id)
-      if(!row) fail(404,'This room has expired or the link is incorrect.')
+      if(!row) fail(404,'This room has expired or the room code is incorrect.')
       if(operation==='join' && req.method==='POST' && key!==row.host && key!==row.guest){
         const joined=db.prepare('UPDATE rooms SET guest=?, version=version+1, updated=? WHERE id=? AND guest IS NULL').run(key,Date.now(),id)
         if(!joined.changes) fail(409,'Both seats in this room are taken.')
@@ -56,6 +68,13 @@ export function roomsApi(file = process.env.ROOM_DB || '.ludu/rooms.sqlite'){
       if((!operation && req.method==='GET') || (operation==='join' && req.method==='POST')) return send(200,snapshot(row,seat))
       if(operation!=='action' || req.method!=='POST') fail(405,'Unsupported room action.')
       if(!row.guest || row.version!==body.version) fail(409,'The room changed. Syncing the board.')
+      if(body.type==='start'){
+        if(seat!==0) fail(403,'Only the host can start the game.')
+        const started=db.prepare('UPDATE rooms SET started=1, version=version+1, updated=? WHERE id=? AND started=0 AND guest IS NOT NULL AND version=?').run(Date.now(),id,row.version)
+        if(!started.changes) fail(409,'The room has already changed.')
+        return send(200,snapshot(read.get(id),seat))
+      }
+      if(!row.started) fail(409,'Wait for the host to start the game.')
       const state=JSON.parse(row.state)
       let result
       if(body.type==='rematch' && seat===0 && won(state)) result=fresh()

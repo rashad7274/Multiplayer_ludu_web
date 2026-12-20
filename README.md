@@ -11,13 +11,13 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite, usually `http://localhost:5173`. To play on a phone, run `npm run dev -- --host 0.0.0.0` and open Vite’s **Network** URL on the phone while connected to the same trusted Wi-Fi network. Open the Network URL on the host phone before creating a room so the invite link includes the computer’s network address.
+Open the local URL printed by Vite, usually `http://localhost:5173`. To play on a phone, run `npm run dev -- --host 0.0.0.0` and open Vite’s **Network** URL on the phone while connected to the same trusted Wi-Fi network. Open the same Network URL on both phones.
 
 ## Play on two devices
 
-Select **Create online room** on the game screen. The host takes Coral. Copy the invite link and send it to a friend, who selects **Join room** to take Ocean. The board opens on both devices as soon as both seats are filled. Roll on your own turn and tap a highlighted guti. The server chooses the die result, validates moves, and saves each accepted change. Clients check for updates roughly twice per second.
+Both players open the same game URL and select **Play with friends**. The host chooses **Create room** and shares the six-character room code. The guest chooses **Join room**, enters the code, and joins as Ocean. When the host taps **Start game**, the board opens on both devices and Coral plays first. Roll on your own turn and tap a highlighted guti. The server chooses the die result, validates moves, and saves each accepted change. Clients check for updates roughly twice per second.
 
-Reopen the same invite link in the same browser profile to reclaim your seat, including a pending roll. The private seat credential stays in that browser. After a win, Coral can start a rematch. **Back to local game** returns to the separate pass-and-play match.
+Refresh the tab to resume your seat, including a pending roll. From a new tab in the same browser profile, use **Join room** with the original code to rejoin. The private seat credential stays in that browser. After a win, Coral can start a rematch. **Main menu** returns to the game mode selection.
 
 ## How to play
 
@@ -45,7 +45,7 @@ The tests cover entering the board, turn ownership, captures, safe squares, exac
 
 ## Host the online game
 
-Use a Node host with a persistent writable disk. Run `npm ci && npm run build` at build time and `npm start` as the service command. The server serves the built game and room API together. It listens on `PORT` (default 3000). Set `ROOM_DB` to a SQLite file on the persistent disk, or use the default `.ludu/rooms.sqlite`. Expose the service over HTTPS and create invitations from that public address for friends on different networks. Old rooms are cleaned up when another room is created after seven days of inactivity.
+Use a Node host with a persistent writable disk. Run `npm ci && npm run build` at build time and `npm start` as the service command. The server serves the built game and room API together. It listens on `PORT` (default 3000). Set `ROOM_DB` to a SQLite file on the persistent disk, or use the default `.ludu/rooms.sqlite`. Expose the service over HTTPS and share that public address for friends on different networks. Old rooms are cleaned up when another room is created after seven days of inactivity.
 
 ## Project structure
 

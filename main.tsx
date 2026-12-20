@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {createRoot} from 'react-dom/client'
 import {destination, fresh, move, names, roll, safe, square, won, type Player, type Match} from './rules'
-import {CreateRoom, OnlineRoom, type Room} from './online'
+import {GameMenu, OnlineRoom, type Room} from './online'
 import './style.css'
 
 type Point = [number, number]
@@ -158,9 +158,20 @@ function Game({room}:{room?:Room}){
     <div className="hub" aria-hidden="true"><b>★</b></div></div></div>{diceTray(1)}</section>
     <aside><p className="matchMessage" role="status">{s.message}</p>
     {finished&&(!room || room.seat===0)&&<button className="primary" disabled={room?.busy} onClick={()=>room?room.act('rematch'):set(fresh())}>Play again</button>}
-    <section className="players"><h3>Players</h3>{names.map((name,p)=><div className={'row '+palette[p*2]} key={name}><i className="playerChip" aria-hidden="true"/><b>{name}</b><span>{s.pieces[p].filter(n=>n===56).length} / 4 home</span></div>)}</section>{room?<a className="backLink" href="./">Back to local game</a>:<><CreateRoom/><button className="restart" onClick={()=>show('restart')}>Restart match</button></>}</aside></div>
+    <section className="players"><h3>Players</h3>{names.map((name,p)=><div className={'row '+palette[p*2]} key={name}><i className="playerChip" aria-hidden="true"/><b>{name}</b><span>{s.pieces[p].filter(n=>n===56).length} / 4 home</span></div>)}</section>{room?<a className="backLink" href="./" onClick={()=>sessionStorage.removeItem('ludu-active-room')}>Main menu</a>:<><a className="backLink" href="./">Main menu</a> <button className="restart" onClick={()=>show('restart')}>Restart match</button></>}</aside></div>
     {panel&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>show(null)}><h2>{panel==='rules'?'Game rules':'Restart match?'}</h2>{panel==='rules'?<p>Roll a six to bring a piece out. Move clockwise and roll again after every six. Landing on opponents sends all their pieces on that square back to the yard, except on starred squares. Pieces may share squares and pass each other. Follow your colored lane and reach the center by exact count. Finished pieces display a check in the yard. Bring all four home to win.</p>:<p>This will clear the current match for both players.</p>}<button onClick={()=>show(null)}>{panel==='rules'?'Back to game':'Keep playing'}</button>{panel==='restart'&&<button onClick={()=>{setRolling(null);setTravel(null);set(fresh());show(null)}}>Restart</button>}</dialog>}
   </main>
 }
-const roomId=new URLSearchParams(location.search).get('room')
-createRoot(document.getElementById('root')!).render(roomId ? <OnlineRoom id={roomId}>{room=><Game room={room}/>}</OnlineRoom> : <Game/>)
+function App(){
+  const [roomId,setRoomId]=useState(()=>new URLSearchParams(location.search).get('room') || sessionStorage.getItem('ludu-active-room'))
+  const [local,setLocal]=useState(()=>location.hash==='#local')
+  useEffect(()=>{
+    const sync=()=>setLocal(location.hash==='#local')
+    window.addEventListener('hashchange',sync)
+    return ()=>window.removeEventListener('hashchange',sync)
+  },[])
+  if(roomId)return <OnlineRoom id={roomId}>{room=><Game room={room}/>}</OnlineRoom>
+  if(local)return <Game/>
+  return <GameMenu onLocal={()=>{location.hash='local'}} onRoom={id=>{sessionStorage.setItem('ludu-active-room',id);setRoomId(id)}}/>
+}
+createRoot(document.getElementById('root')!).render(<App/>)

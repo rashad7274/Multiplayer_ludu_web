@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Match, Player } from './rules'
 
-type Snapshot = {id:string, seat:Player, ready:boolean, version:number, match:Match}
+type Snapshot = {id:string, seat:Player, ready:boolean, started:boolean, version:number, match:Match}
 export type Room = Snapshot & {busy:boolean, act:(type:'roll'|'move'|'rematch',piece?:number)=>void}
 
 function newKey(){
@@ -19,19 +19,31 @@ async function request(path:string,key:string,body?:object):Promise<Snapshot>{
   return result
 }
 const message=(error:unknown)=>error instanceof Error?error.message:'Could not connect to the room.'
-export function CreateRoom(){
+export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:()=>void}){
+  const [screen,setScreen]=useState<'home'|'friends'|'join'>('home')
+  const [code,setCode]=useState('')
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
-  async function create(){
-    setBusy(true)
+  async function enter(creating:boolean){
+    if(busy)return
+    setBusy(true);setError('')
     try{
-      const key=newKey()
-      const room=await request('',key,{})
-      localStorage.setItem(storageKey(room.id),key)
-      location.assign('?room='+room.id)
-    }catch(e){setError(message(e));setBusy(false)}
+      const id=code.trim().toUpperCase()
+      const token=creating?newKey():localStorage.getItem(storageKey(id)) || sessionStorage.getItem(storageKey(id)) || newKey()
+      if(!creating)sessionStorage.setItem(storageKey(id),token)
+      const room=await request(creating?'':'/'+id+'/join',token,{})
+      localStorage.setItem(storageKey(room.id),token)
+      onRoom(room.id)
+    }catch(e){setError(message(e))}finally{setBusy(false)}
   }
-  return <section className="players onlineCard"><h3>Play with a friend</h3><p>Create a private room and share the invite link.</p><button className="primary" disabled={busy} onClick={create}>{busy?'Creating…':'Create online room'}</button>{error&&<p role="alert">{error}</p>}</section>
+  return <main className="lobby"><section className="players onlineCard menuCard">
+    <h1>{screen==='home'?'Ludu Club':screen==='friends'?'Play with friends':'Join room'}</h1>
+    {screen==='home'?<><button className="primary" onClick={()=>setScreen('friends')}>Play with friends</button><button className="restart" onClick={onLocal}>Pass &amp; play</button></>:
+    screen==='friends'?<><button className="primary" disabled={busy} onClick={()=>enter(true)}>{busy?'Creating…':'Create room'}</button><button className="restart" disabled={busy} onClick={()=>{setError('');setScreen('join')}}>Join room</button></>:
+    <form onSubmit={e=>{e.preventDefault();void enter(false)}}><label htmlFor="code">Enter the host’s 6-character room code</label><input id="code" className="codeInput" value={code} onChange={e=>setCode(e.target.value.toUpperCase())} autoFocus autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={6} pattern="[A-HJ-NP-Z2-9]{6}" required/><button className="primary" disabled={busy || code.length!==6}>{busy?'Joining…':'Join room'}</button></form>}
+    {error&&<p role="alert">{error}</p>}
+    {screen!=='home'&&<button className="menuBack" disabled={busy} onClick={()=>{setError('');setScreen(screen==='join'?'friends':'home')}}>Back</button>}
+  </section></main>
 }
 export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactNode}){
   const [snapshot,setSnapshot]=useState<Snapshot|null>(null)
@@ -66,7 +78,7 @@ export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactN
       setKey(token);accept(data);setError('')
     }catch(e){setError(message(e))}finally{lock.current=false;setBusy(false)}
   }
-  async function act(type:'roll'|'move'|'rematch',piece?:number){
+  async function act(type:'start'|'roll'|'move'|'rematch',piece?:number){
     if(!snapshot || lock.current)return
     lock.current=true;setBusy(true)
     try{
@@ -74,11 +86,12 @@ export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactN
       setError('')
     }catch(e){setError(message(e))}finally{lock.current=false;setBusy(false)}
   }
-  const invite=location.origin+location.pathname+'?room='+id
-  if(snapshot?.ready)return <>{error&&<div role="status" className="networkMessage">{error} · Reconnecting…</div>}{children({...snapshot,busy,act})}</>
+  if(snapshot?.started)return <>{error&&<div role="status" className="networkMessage">{error} · Reconnecting…</div>}{children({...snapshot,busy,act})}</>
   return <main className="lobby"><section className="players onlineCard"><small>LUDU CLUB</small><h1>Private game</h1>
-    {snapshot?<><h2>Waiting for Ocean</h2><p>You’re Coral. Send this link to your friend. The game starts when they join.</p><input aria-label="Room invite link" readOnly value={invite} onFocus={e=>e.target.select()}/>
-    <button className="primary" onClick={async()=>{try{await navigator.clipboard.writeText(invite);setCopied(true)}catch{setError('Select the invite link and copy it.')}}}>{copied?'Copied':'Copy invite link'}</button></>:
+    {snapshot?<><p>Room code</p><strong className="roomCode">{id}</strong>
+    <button className="restart" onClick={async()=>{try{await navigator.clipboard.writeText(id);setCopied(true)}catch{setError('Select the room code to copy it.')}}}>{copied?'Copied':'Copy code'}</button>
+    <p role="status">{snapshot.seat===0?(snapshot.ready?'Ocean has joined. Both players are ready.':'Waiting for your friend to enter this code.'):'You joined as Ocean. Waiting for the host to start.'}</p>
+    {snapshot.seat===0&&<button className="primary" disabled={!snapshot.ready || busy} onClick={()=>act('start')}>Start game</button>}</>:
     key?<p>Reconnecting to your seat…</p>:<><p>Join as Ocean to play against your friend.</p><button className="primary" disabled={busy} onClick={join}>{busy?'Joining…':'Join room'}</button></>}
-    {error&&<p role="alert">{error}</p>}<a href="./">Back to local game</a></section></main>
+    {error&&<p role="alert">{error}</p>}<a href="./" onClick={()=>sessionStorage.removeItem('ludu-active-room')}>Main menu</a></section></main>
 }

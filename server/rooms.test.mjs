@@ -28,11 +28,18 @@ test('two browsers can reconnect and finish a private match',async t=>{
     return data
   }
   const host=await call('',0,{},201)
+  assert.match(host.id,/^[A-HJ-NP-Z2-9]{6}$/)
   const path='/'+host.id
+  await call(path+'/action',0,{type:'start',version:0},409)
   await call(path+'/action',0,{type:'roll',version:0},409)
   let room=await call(path+'/join',1,{})
   await call(path+'/join',2,{},409)
   await call(path,2,undefined,403)
+  assert.equal(room.started,false)
+  await call(path+'/action',1,{type:'start',version:room.version},403)
+  await call(path+'/action',0,{type:'roll',version:room.version},409)
+  room=await call(path+'/action',0,{type:'start',version:room.version})
+  assert.equal((await call(path,1)).started,true)
   await call(path+'/action',1,{type:'roll',version:room.version},403)
   const duplicate={type:'roll',version:room.version}
   room=await call(path+'/action',0,duplicate)
