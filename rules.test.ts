@@ -31,3 +31,9 @@ test('dice trays keep each player’s last roll after a pass and a move',()=>{
   assert.deepEqual(entered.lastRolls,[3,6])
   assert.deepEqual(roll(entered,4).lastRolls,[3,4])
 })
+test('a four-player capture checks every opponent and preserves pieces in home lanes',()=>{
+  const s=fresh(4)
+  s.pieces=[[2,-1,-1,-1],[29,51,-1,-1],[42,42,-1,-1],[16,56,-1,-1]]
+  const result=move(roll(s,1),0)
+  assert.deepEqual(result.pieces,[[3,-1,-1,-1],[-1,51,-1,-1],[-1,-1,-1,-1],[-1,56,-1,-1]])
+})

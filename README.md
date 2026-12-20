@@ -1,6 +1,6 @@
 # Ludu Club
 
-Ludu Club is a two-player web game for private online rooms or local pass-and-play built with React, TypeScript, and Vite. Invite a friend or share a phone, tap your die, and move one of your four numbered pieces (*guti*) directly on the board. Coral plays first, followed by Ocean.
+Ludu Club is a web game for private online rooms of 2–4 players or two-player local pass-and-play built with React, TypeScript, and Vite. Invite a friend or share a phone, tap your die, and move one of your four numbered pieces (*guti*) directly on the board. Coral plays first, followed by Ocean.
 
 ## Run locally
 
@@ -11,20 +11,20 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite, usually `http://localhost:5173`. To play on a phone, run `npm run dev -- --host 0.0.0.0` and open Vite’s **Network** URL on the phone while connected to the same trusted Wi-Fi network. Open the same Network URL on both phones.
+Open the local URL printed by Vite, usually `http://localhost:5173`. To play on a phone, run `npm run dev -- --host 0.0.0.0` and open Vite’s **Network** URL on the phone while connected to the same trusted Wi-Fi network. Open the same Network URL on each phone.
 
-## Play on two devices
+## Play with 2–4 friends in a room
 
-Both players open the same game URL and select **Play with friends**. The host chooses **Create room** and shares the six-character room code. The guest chooses **Join room**, enters the code, and joins as Ocean. When the host taps **Start game**, the board opens on both devices and Coral plays first. Roll on your own turn and tap a highlighted guti. The server chooses the die result, validates moves, and saves each accepted change. Clients check for updates roughly twice per second.
+All players open the same game URL and select **Play with friends**. Enter a nickname or use the assigned color name. The host chooses **Create room** and shares the six-character room code. Friends choose **Join room** and enter the code. Everyone sees the nicknames and assigned colors in the lobby. The host can start once two seats are filled, or wait for a third and fourth player. Starting locks the roster. Turns follow join order: Coral, Ocean, Gold, Mint. Roll on your own turn and tap a highlighted guti. The server chooses the die result, validates moves, and saves each accepted change. Clients check for updates roughly twice per second.
 
-Refresh the tab to resume your seat, including a pending roll. From a new tab in the same browser profile, use **Join room** with the original code to rejoin. The private seat credential stays in that browser. After a win, Coral can start a rematch. **Main menu** returns to the game mode selection.
+Refresh the tab to resume your seat, including a pending roll. From a new tab in the same browser profile, use **Join room** with the original code to rejoin. The private seat credential stays in that browser. An inactive connection shows as offline after about 18 seconds. The seat and pending turn are reserved until that player returns. The winner screen shows the player’s nickname and color, and the host can start a rematch with the same roster. **Main menu** returns to the game mode selection.
 
 ## How to play
 
 1. Tap the die beside your name when it says **Tap to roll**. A six lets you bring a guti out of the yard onto its starting square or move one already on the board.
 2. Tap a highlighted guti. It hops along the track by the rolled count. The game skips the move if every piece is blocked by the entry or exact-finish rules.
 3. Land on an opponent to send every opposing guti on that square back to the yard. Starred squares protect their occupants. Pieces can share a square and pass each other.
-4. Roll again after every six. On other rolls, the turn passes to the other player. Each player’s die shows their most recent roll.
+4. Roll again after every six. On other rolls, the turn passes to the next player. Each player’s die shows their most recent roll.
 5. Follow your colored home lane and reach the center by exact count. A finished guti appears in its yard with a check mark. Bring all four home to win, then select **Play again** for a rematch.
 
 Open **Game rules** during a match for a reminder. In local play, **Restart match** asks for confirmation before starting over. The game respects the device’s reduced-motion preference for rolls and moves.
@@ -41,7 +41,7 @@ For pass-and-play, the browser saves piece positions, the current player, and th
 | `npm run build` | Type-checks the app and builds production files into `dist/`. |
 | `npx vite preview` | Serves the production build locally after a successful build. |
 
-The tests cover entering the board, turn ownership, captures, safe squares, exact finishes, victory, and each player’s last roll. The integration test plays a full match through the HTTP API with two separate seats, including reconnection and duplicate-request checks.
+The tests cover entering the board, turn ownership, captures, safe squares, exact finishes, victory, and each player’s last roll. The integration test plays a full match through the HTTP API with two, three, and four separate seats, including reconnection and duplicate-request checks.
 
 ## Host the online game
 

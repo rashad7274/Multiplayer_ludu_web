@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os'
 import {roomsApi} from './rooms.mjs'
 import {destination,won} from '../rules.ts'
 
-test('two browsers can reconnect and finish a private match',async t=>{
+for(const count of [2,3,4]) test(count+' players can reconnect and finish a private match',async t=>{
   const directory=mkdtempSync(join(tmpdir(),'ludu-test-'))
   const file=join(directory,'rooms.sqlite')
   let service=roomsApi(file)
@@ -20,7 +20,7 @@ test('two browsers can reconnect and finish a private match',async t=>{
     rmSync(directory,{recursive:true,force:true})
   })
   const root='http://127.0.0.1:'+server.address().port+'/api/rooms'
-  const keys=Array.from({length:3},()=>randomBytes(24).toString('hex'))
+  const keys=Array.from({length:count+1},()=>randomBytes(24).toString('hex'))
   async function call(path,seat,body,status=200){
     const res=await fetch(root+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+keys[seat]},body:body&&JSON.stringify(body)})
     const data=await res.json()
@@ -33,13 +33,17 @@ test('two browsers can reconnect and finish a private match',async t=>{
   await call(path+'/action',0,{type:'start',version:0},409)
   await call(path+'/action',0,{type:'roll',version:0},409)
   let room=await call(path+'/join',1,{})
-  await call(path+'/join',2,{},409)
-  await call(path,2,undefined,403)
+  for(let i=2;i<count;i++) room=await call(path+'/join',i,{name:'Friend '+i})
+  assert.equal(room.players.length,count)
+  if(count===4)await call(path+'/join',4,{},409)
+  await call(path,count,undefined,403)
   assert.equal(room.started,false)
   await call(path+'/action',1,{type:'start',version:room.version},403)
   await call(path+'/action',0,{type:'roll',version:room.version},409)
   room=await call(path+'/action',0,{type:'start',version:room.version})
   assert.equal((await call(path,1)).started,true)
+  await call(path+'/join',count,{},409)
+  assert.equal(room.match.pieces.length,count)
   await call(path+'/action',1,{type:'roll',version:room.version},403)
   const duplicate={type:'roll',version:room.version}
   room=await call(path+'/action',0,duplicate)
@@ -57,10 +61,10 @@ test('two browsers can reconnect and finish a private match',async t=>{
     }
     const piece=pieces[player].findIndex(n=>destination(n,die)!==null)
     room=await call(path+'/action',player,{type:die?'move':'roll',piece,version:room.version})
-    const peer=await call(path,1-player)
+    const peer=await call(path,(player+1)%count)
     assert.deepEqual(peer.match,room.match)
   }
   assert.ok(restored && won(room.match))
   const rematch=await call(path+'/action',0,{type:'rematch',version:room.version})
-  assert.deepEqual(rematch.match.pieces,[[-1,-1,-1,-1],[-1,-1,-1,-1]])
+  assert.deepEqual(rematch.match.pieces,Array.from({length:count},()=>Array(4).fill(-1)))
 })

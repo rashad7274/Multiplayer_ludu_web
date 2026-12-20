@@ -2,7 +2,7 @@ import { randomBytes, randomInt, createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { fresh, move, roll, won } from '../rules.ts'
+import { fresh, move, roll, won, names } from '../rules.ts'
 
 const hash = token => createHash('sha256').update(token).digest('hex')
 function fail(status,message){ throw Object.assign(new Error(message),{status}) }
@@ -17,12 +17,29 @@ export function roomsApi(file = process.env.ROOM_DB || '.ludu/rooms.sqlite'){
       db.exec('ALTER TABLE rooms ADD COLUMN started INTEGER NOT NULL DEFAULT 0')
       db.exec('UPDATE rooms SET started=1 WHERE guest IS NOT NULL')
     }
+    if(!db.prepare('PRAGMA table_info(rooms)').all().some(column=>column.name==='roster')){
+      db.exec('ALTER TABLE rooms ADD COLUMN roster TEXT')
+    }
+    db.exec('CREATE TABLE IF NOT EXISTS presence(room TEXT, seat INTEGER, seen INTEGER, PRIMARY KEY(room,seat), FOREIGN KEY(room) REFERENCES rooms(id) ON DELETE CASCADE)')
     db.exec('COMMIT')
   }catch(error){db.exec('ROLLBACK');throw error}
+  db.exec('PRAGMA foreign_keys=ON')
   const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  const insert=db.prepare('INSERT INTO rooms(id,host,version,state,updated) VALUES(?,?,0,?,?) ON CONFLICT(id) DO NOTHING')
+  const insert=db.prepare('INSERT INTO rooms(id,host,version,state,updated,roster) VALUES(?,?,0,?,?,?) ON CONFLICT(id) DO NOTHING')
   const read = db.prepare('SELECT * FROM rooms WHERE id=?')
-  const snapshot = (row,seat) => ({id:row.id,seat,ready:!!row.guest,started:!!row.started,version:row.version,match:JSON.parse(row.state)})
+  const rosterOf=row=>row.roster?JSON.parse(row.roster):[row.host,row.guest].filter(Boolean).map((key,i)=>({key,name:names[i]}))
+  function member(key,name,seat){
+    if(name!==undefined && (typeof name!=='string' || name.trim().length>24)) fail(400,'Use a nickname of up to 24 characters.')
+    return {key,name:name?.trim() || names[seat]}
+  }
+  const heartbeat=db.prepare('INSERT INTO presence VALUES(?,?,?) ON CONFLICT(room,seat) DO UPDATE SET seen=excluded.seen WHERE excluded.seen-presence.seen>=4000')
+  function snapshot(row,seat){
+    const now=Date.now()
+    heartbeat.run(row.id,seat,now)
+    const online=new Set(db.prepare('SELECT seat FROM presence WHERE room=? AND seen>=?').all(row.id,now-18000).map(r=>r.seat))
+    const players=rosterOf(row).map(({name},i)=>({name,online:online.has(i)}))
+    return {id:row.id,seat,players,ready:players.length>=2,started:!!row.started,version:row.version,match:JSON.parse(row.state)}
+  }
   async function handle(req,res,next){
     const path = req.url.split('?')[0]
     if(!path.startsWith('/api/')) return next()
@@ -52,32 +69,37 @@ export function roomsApi(file = process.env.ROOM_DB || '.ludu/rooms.sqlite'){
         let roomId
         do{
           roomId=Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join('')
-        }while(!insert.run(roomId,key,JSON.stringify(fresh()),Date.now()).changes)
+        }while(!insert.run(roomId,key,JSON.stringify(fresh()),Date.now(),JSON.stringify([member(key,body.name,0)])).changes)
         return send(201,snapshot(read.get(roomId),0))
       }
       if(!id) fail(405,'Create a room first.')
       let row=read.get(id)
       if(!row) fail(404,'This room has expired or the room code is incorrect.')
-      if(operation==='join' && req.method==='POST' && key!==row.host && key!==row.guest){
-        const joined=db.prepare('UPDATE rooms SET guest=?, version=version+1, updated=? WHERE id=? AND guest IS NULL').run(key,Date.now(),id)
-        if(!joined.changes) fail(409,'Both seats in this room are taken.')
+      let roster=rosterOf(row)
+      let seat=roster.findIndex(player=>player.key===key)
+      if(operation==='join' && req.method==='POST' && seat===-1){
+        if(row.started) fail(409,'This game has already started.')
+        if(roster.length>=4) fail(409,'All four seats are taken.')
+        seat=roster.length
+        roster.push(member(key,body.name,seat))
+        const joined=db.prepare('UPDATE rooms SET roster=?, version=version+1, updated=? WHERE id=? AND started=0 AND version=?').run(JSON.stringify(roster),Date.now(),id,row.version)
+        if(!joined.changes) fail(409,'The lobby changed. Please join again.')
         row=read.get(id)
       }
-      const seat=key===row.host?0:key===row.guest?1:null
-      if(seat===null) fail(403,'This browser does not have a seat in this room.')
+      if(seat===-1) fail(403,'This browser does not have a seat in this room.')
       if((!operation && req.method==='GET') || (operation==='join' && req.method==='POST')) return send(200,snapshot(row,seat))
       if(operation!=='action' || req.method!=='POST') fail(405,'Unsupported room action.')
-      if(!row.guest || row.version!==body.version) fail(409,'The room changed. Syncing the board.')
+      if(roster.length<2 || row.version!==body.version) fail(409,'The room changed. Syncing the board.')
       if(body.type==='start'){
         if(seat!==0) fail(403,'Only the host can start the game.')
-        const started=db.prepare('UPDATE rooms SET started=1, version=version+1, updated=? WHERE id=? AND started=0 AND guest IS NOT NULL AND version=?').run(Date.now(),id,row.version)
+        const started=db.prepare('UPDATE rooms SET started=1, state=?, version=version+1, updated=? WHERE id=? AND started=0 AND version=?').run(JSON.stringify(fresh(roster.length)),Date.now(),id,row.version)
         if(!started.changes) fail(409,'The room has already changed.')
         return send(200,snapshot(read.get(id),seat))
       }
       if(!row.started) fail(409,'Wait for the host to start the game.')
       const state=JSON.parse(row.state)
       let result
-      if(body.type==='rematch' && seat===0 && won(state)) result=fresh()
+      if(body.type==='rematch' && seat===0 && won(state)) result=fresh(roster.length)
       else{
         if(state.player!==seat) fail(403,'Wait for your turn.')
         if(body.type==='roll') result=roll(state,randomInt(1,7))

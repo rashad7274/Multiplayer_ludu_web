@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {createRoot} from 'react-dom/client'
-import {destination, fresh, move, names, roll, safe, square, won, type Player, type Match} from './rules'
+import {destination, fresh, move, names, quadrant, roll, safe, square, won, type Player, type Match} from './rules'
 import {GameMenu, OnlineRoom, type Room} from './online'
 import './style.css'
 
@@ -14,7 +14,9 @@ for(let side=0;side<4;side++){track.push(...arc); arc=arc.map(rotate)}
 const palette = ['coral','gold','ocean','mint']
 function boardPoint(position:number, player:number): Point {
   if(position<=50) return track[square(position,player)]
-  return [player===0 ? position-50 : 64-position,7]
+  let point:Point=[position-50,7]
+  for(let i=0;i<quadrant[player];i++)point=rotate(point)
+  return point
 }
 type Travel = {player:Player, piece:number, frames:Keyframe[], duration:number, result:Match}
 const saveKey = 'ludu-club-match-v1'
@@ -117,9 +119,9 @@ function Game({room}:{room?:Room}){
     const spinning=active && (rolling!==null || onlineRoll===player)
     const ready=active && controlsEnabled && !travel && !s.die && !spinning
     const value=(active && s.die) || s.lastRolls?.[player] || 1
-    return <div className={'diceTray '+palette[player*2]+(ready?' ready':'')+(spinning?' spinning':'')}>
+    return <div className={'diceTray '+palette[quadrant[player]]+(ready?' ready':'')+(spinning?' spinning':'')}>
       <span className="playerChip" aria-hidden="true"/>
-      <div className="trayLabel"><strong>{names[player]}</strong><small>{spinning?'Rolling…':room && room.seat!==player && active?'Their turn':ready?'Tap to roll':active&&travel?'Moving…':active?'Choose a piece':finished?'Game over':'Waiting'}</small></div>
+      <div className="trayLabel"><strong>{room?.players[player]?.name ?? names[player]}</strong><small>{spinning?'Rolling…':room && room.seat!==player && active?'Their turn':ready?'Tap to roll':active&&travel?'Moving…':active?'Choose a piece':finished?'Game over':'Waiting'}</small></div>
       <button className="rollDie" disabled={!ready} aria-label={names[player]+', roll die. Showing '+value} onClick={()=>room?room.act('roll'):setRolling(1+Math.floor(Math.random()*6))}>
         <Die value={Number.isInteger(value)&&value>=1&&value<=6?value:1}/>
       </button>
@@ -134,13 +136,13 @@ function Game({room}:{room?:Room}){
   }))
   function pawn(p:number,i:number){
     const legal=controlsEnabled&&!travel&&!!s.die&&s.player===p&&destination(s.pieces[p][i],s.die)!==null
-    return <button key={p+','+i} data-token={p+'-'+i} className={'piece '+palette[p*2]+(legal?' legal':'')} style={travel?.player===p&&travel.piece===i?{visibility:'hidden'}:undefined} disabled={!legal} aria-label={names[p]+' piece '+(i+1)} onClick={event=>startMove(i,event.currentTarget)}><span>{s.pieces[p][i]===56?'✓':i+1}</span></button>
+    return <button key={p+','+i} data-token={p+'-'+i} className={'piece '+palette[quadrant[p]]+(legal?' legal':'')} style={travel?.player===p&&travel.piece===i?{visibility:'hidden'}:undefined} disabled={!legal} aria-label={names[p]+' piece '+(i+1)} onClick={event=>startMove(i,event.currentTarget)}><span>{s.pieces[p][i]===56?'✓':i+1}</span></button>
   }
   return <main><header><div className="brand"><span className="brandMark"><Die value={5}/></span><h1>Ludu <em>Club</em></h1></div><button className="rulesButton" onClick={()=>show('rules')}><b aria-hidden="true">?</b> Game rules</button></header>
-    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>{room?'Online · You are '+names[room.seat]:'Pass & play · 2 players'}</span></div>{diceTray(0)}<div className="frame"><div className="board" ref={boardRef}>
+    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>{room?'Online · You are '+names[room.seat]:'Pass & play · 2 players'}</span></div><div className="trayPair">{diceTray(0)}{s.pieces.length>=3&&diceTray(2)}</div><div className="frame"><div className="board" ref={boardRef}>
     {palette.map((color,i)=>{
-      const p=i===0?0:i===2?1:null
-      return <div key={color} className={'yard '+color} style={{gridColumn:(i===0||i===3?'1':'10')+' / span 6',gridRow:(i<2?'1':'10')+' / span 6'}}><div className="yardInset">{[0,1,2,3].map(n=><div className="socket" key={n}>{p!==null && [-1,56].includes(s.pieces[p][n]) && pawn(p,n)}</div>)}</div></div>
+      const p=quadrant.indexOf(i)
+      return <div key={color} className={'yard '+color} style={{gridColumn:(i===0||i===3?'1':'10')+' / span 6',gridRow:(i<2?'1':'10')+' / span 6'}}><div className="yardInset">{[0,1,2,3].map(n=><div className="socket" key={n}>{p<s.pieces.length && [-1,56].includes(s.pieces[p][n]) && pawn(p,n)}</div>)}</div></div>
     })}
     {Array.from({length:225},(_,k)=>{
       const x=k%15,y=Math.floor(k/15), key=x+','+y
@@ -154,11 +156,12 @@ function Game({room}:{room?:Room}){
       {t>=0&&safe(t)&&<span aria-hidden="true">✦</span>}
       {pieces.length>0&&<div className={'pieces count'+pieces.length}>{pieces.map(({p,i})=>pawn(p,i))}</div>}</div>
     })}
-    {travel&&<span ref={tokenRef} className={'piece movingGuti '+palette[travel.player*2]} aria-hidden="true"><span>{travel.piece+1}</span></span>}
-    <div className="hub" aria-hidden="true"><b>★</b></div></div></div>{diceTray(1)}</section>
+    {travel&&<span ref={tokenRef} className={'piece movingGuti '+palette[quadrant[travel.player]]} aria-hidden="true"><span>{travel.piece+1}</span></span>}
+    <div className="hub" aria-hidden="true"><b>★</b></div></div></div><div className="trayPair lower">{s.pieces.length===4&&diceTray(3)}{diceTray(1)}</div></section>
     <aside><p className="matchMessage" role="status">{s.message}</p>
+    {finished&&<section className={'victory '+palette[quadrant[s.player]]}><small>Match complete</small><h2>{room?.players[s.player]?.name ?? names[s.player]} wins!</h2><p>{names[s.player]} brought all four guti home.</p></section>}
     {finished&&(!room || room.seat===0)&&<button className="primary" disabled={room?.busy} onClick={()=>room?room.act('rematch'):set(fresh())}>Play again</button>}
-    <section className="players"><h3>Players</h3>{names.map((name,p)=><div className={'row '+palette[p*2]} key={name}><i className="playerChip" aria-hidden="true"/><b>{name}</b><span>{s.pieces[p].filter(n=>n===56).length} / 4 home</span></div>)}</section>{room?<a className="backLink" href="./" onClick={()=>sessionStorage.removeItem('ludu-active-room')}>Main menu</a>:<><a className="backLink" href="./">Main menu</a> <button className="restart" onClick={()=>show('restart')}>Restart match</button></>}</aside></div>
+    <section className="players"><h3>Players</h3>{names.slice(0,s.pieces.length).map((name,p)=><div className={'row '+palette[quadrant[p]]} key={name}><i className="playerChip" aria-hidden="true"/><b>{room?.players[p]?.name ?? name}{room&&<small className="presence">{name} · {room.players[p].online?'Online':'Offline'}</small>}</b><span>{s.pieces[p].filter(n=>n===56).length} / 4 home</span></div>)}</section>{room?<a className="backLink" href="./" onClick={()=>sessionStorage.removeItem('ludu-active-room')}>Main menu</a>:<><a className="backLink" href="./">Main menu</a> <button className="restart" onClick={()=>show('restart')}>Restart match</button></>}</aside></div>
     {panel&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>show(null)}><h2>{panel==='rules'?'Game rules':'Restart match?'}</h2>{panel==='rules'?<p>Roll a six to bring a piece out. Move clockwise and roll again after every six. Landing on opponents sends all their pieces on that square back to the yard, except on starred squares. Pieces may share squares and pass each other. Follow your colored lane and reach the center by exact count. Finished pieces display a check in the yard. Bring all four home to win.</p>:<p>This will clear the current match for both players.</p>}<button onClick={()=>show(null)}>{panel==='rules'?'Back to game':'Keep playing'}</button>{panel==='restart'&&<button onClick={()=>{setRolling(null);setTravel(null);set(fresh());show(null)}}>Restart</button>}</dialog>}
   </main>
 }
