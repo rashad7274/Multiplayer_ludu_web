@@ -1,6 +1,7 @@
 import { randomInt, createHash } from 'node:crypto'
+import { computerChoice, difficulties } from '../computer.ts'
 import { roomDatabase } from './database.mjs'
-import { fresh, move, roll, won, names, destination, pieceOwner, quadrant } from '../rules.ts'
+import { fresh, move, roll, won, names, quadrant } from '../rules.ts'
 
 const hash = token => createHash('sha256').update(token).digest('hex')
 function fail(status,message){ throw Object.assign(new Error(message),{status}) }
@@ -22,8 +23,8 @@ export function roomsApi(file,clock=Date.now){
     const slot=[0,1,2,3].find(c=>!roster.some(p=>p.slot===c))
     return {key,color,slot,...profile(name,avatar??color)}
   }
-  function newMatch(roster,teamUp){
-    const match=fresh(roster.length,teamUp)
+  function newMatch(roster,{teamUp,options}){
+    const match=fresh(roster.length,teamUp,options)
     if(!teamUp){
       match.seats=roster.map(p=>p.color)
       match.player=match.seats.indexOf(quadrant.find(c=>match.seats.includes(c)))
@@ -33,14 +34,29 @@ export function roomsApi(file,clock=Date.now){
   }
   const saveRoster=db.prepare(`UPDATE ${db.rooms} SET roster=?,state=?,version=version+1,updated=?,started=? WHERE id=? AND version=?`)
   const saveMove=db.prepare(`UPDATE ${db.rooms} SET state=?,version=version+1,updated=? WHERE id=? AND version=?`)
-  async function timeout(row){
-    if(!row.started || clock()<Number(row.updated)+30000)return row
+  const presence=db.prepare(`SELECT seat,seen FROM ${db.presence} WHERE room=?`)
+  const botDelay=1600
+  function deadline(row,player,lastSeen){
+    const start=Number(row.updated)
+    if(player.bot)return start+botDelay
+    // Allow a full disconnect grace period, then play subsequent turns at bot speed.
+    return Math.min(start+30000,Math.max(start+botDelay,(lastSeen??start)+30000))
+  }
+  async function timeout(row,seat){
+    if(!row.started || clock()<Number(row.updated)+botDelay)return row
     const state=JSON.parse(row.state)
     if(won(state))return row
+    const actor=rosterOf(row)[state.player]
+    let seen=clock()
+    if(!actor.bot && seat!==state.player && clock()<Number(row.updated)+30000){
+      const record=(await presence.all(row.id)).find(p=>p.seat===actor.slot)
+      if(record)seen=Number(record.seen)
+    }
+    if(clock()<deadline(row,actor,seen))return row
     let result=state.die?state:roll(state,randomInt(1,7))
-    if(result.die){
-      const legal=result.pieces[pieceOwner(result)].flatMap((n,i)=>destination(n,result.die)===null?[]:[i])
-      result=move(result,legal[randomInt(legal.length)])
+    if(result.die && (!actor.bot || state.die)){
+      const choice=computerChoice(result,actor.bot || 'Medium',null)
+      if(choice!==null)result=move(result,choice)
     }
     await saveMove.run(JSON.stringify(result),clock(),row.id,row.version)
     return read.get(row.id)
@@ -51,13 +67,16 @@ export function roomsApi(file,clock=Date.now){
     const roster=rosterOf(row)
     if(!roster[seat])fail(403,'Your seat is no longer available.')
     await heartbeat.run(row.id,roster[seat].slot,now)
-    const online=new Set((await db.prepare(`SELECT seat FROM ${db.presence} WHERE room=? AND seen>=?`).all(row.id,now-18000)).map(r=>r.seat))
-    const players=roster.map(({name,slot,color,avatar,vote,wants,reaction,reacted})=>({
-      name:name||names[color],color,avatar,wants,vote:!!vote,online:online.has(slot),
+    const seen=new Map((await presence.all(row.id)).map(p=>[p.seat,Number(p.seen)]))
+    const players=roster.map(({name,slot,color,avatar,vote,wants,reaction,reacted,bot})=>({
+      name:name||names[color],color,avatar,wants,bot,vote:!!vote,
+      online:!!bot || (seen.get(slot)??0)>=now-18000,
       reaction:now-reacted<3000?reaction:undefined
     }))
     const match=JSON.parse(row.state)
-    return {id:row.id,seat,players,remaining:Math.max(0,Number(row.updated)+30000-now),ready:players.length>=(match.teamUp?4:2),started:!!row.started,version:row.version,match}
+    const actor=roster[match.player]
+    const remaining=row.started?Math.max(0,deadline(row,actor,seen.get(actor.slot))-now):30000
+    return {id:row.id,seat,players,remaining,ready:players.length>=(match.teamUp?4:2),started:!!row.started,version:row.version,match}
   }
   async function handle(req,res,next){
     const path = req.url.split('?')[0]
@@ -85,10 +104,15 @@ export function roomsApi(file,clock=Date.now){
       }
       if(!id && req.method==='POST'){
         await db.prepare(`DELETE FROM ${db.rooms} WHERE updated < ?`).run(clock()-7*86400000)
+        const options=body.options??{}
+        if(typeof options!=='object'||Array.isArray(options)||Object.entries(options).some(([k,v])=>
+          !['blocks','requireCapture','quick'].includes(k)||typeof v!=='boolean'))fail(400,'Invalid match rules.')
+        if(options.quick && body.teamUp===true)fail(400,'Choose Quick or Team Up.')
+        const initial=fresh(body.teamUp===true?4:2,body.teamUp===true,options)
         let roomId
         do{
           roomId=Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join('')
-        }while(!(await insert.run(roomId,key,JSON.stringify(body.teamUp===true ? fresh(4,true) : fresh()),clock(),JSON.stringify([member(key,body.name,[],body.avatar)]))).changes)
+        }while(!(await insert.run(roomId,key,JSON.stringify(initial),clock(),JSON.stringify([member(key,body.name,[],body.avatar)]))).changes)
         return send(201,await snapshot(await read.get(roomId),0))
       }
       if(!id) fail(405,'Create a room first.')
@@ -107,7 +131,7 @@ export function roomsApi(file,clock=Date.now){
       }
       seat=rosterOf(row).findIndex(p=>p.key===key)
       if(seat===-1) fail(403,'This browser does not have a seat in this room.')
-      row=await timeout(row)
+      row=await timeout(row,seat)
       roster=rosterOf(row)
       seat=roster.findIndex(p=>p.key===key)
       if(seat<0)fail(403,'Your seat is no longer available.')
@@ -134,6 +158,16 @@ export function roomsApi(file,clock=Date.now){
       }
       if(!row.started){
         const target=body.piece
+        if(body.type==='addBot'){
+          if(seat!==0)fail(403,'Only the host can add a computer.')
+          if(roster.length>=4)fail(409,'All four seats are taken.')
+          if(!Number.isInteger(target)||!difficulties[target])fail(400,'Choose a difficulty.')
+          const bot=member(null,'',roster)
+          bot.key='cpu-'+bot.slot
+          bot.bot=difficulties[target]
+          roster.push(bot)
+          return await commit(state,0)
+        }
         if(body.type==='profile'){
           Object.assign(me,profile(body.name,body.avatar))
           return await commit(state,0)
@@ -141,7 +175,7 @@ export function roomsApi(file,clock=Date.now){
         if(body.type==='color'){
           if(!Number.isInteger(target)||target<0||target>3)fail(400,'Choose a valid color.')
           const other=roster.find(p=>p.color===target)
-          if(other && other!==me && other.wants!==me.color){
+          if(other && !other.bot && other!==me && other.wants!==me.color){
             me.wants=me.wants===target?undefined:target
           }else{
             if(other)other.color=me.color
@@ -163,13 +197,13 @@ export function roomsApi(file,clock=Date.now){
         roster.forEach(p=>delete p.wants)
         // Team rules use fixed color indices. Credentials and presence follow the member.
         if(state.teamUp)roster.sort((a,b)=>a.color-b.color)
-        return await commit(newMatch(roster,state.teamUp),1)
+        return await commit(newMatch(roster,state),1)
       }
       if(body.type==='rematch' && won(state)){
         me.vote=!me.vote
-        if(!roster.every(p=>p.vote))return await commit(state,1)
+        if(!roster.every(p=>p.bot||p.vote))return await commit(state,1)
         roster.forEach(p=>{delete p.vote;delete p.reaction;delete p.reacted})
-        return await commit(newMatch(roster,state.teamUp),1)
+        return await commit(newMatch(roster,state),1)
       }
       let result
       if(state.player!==seat) fail(403,'Wait for your turn.')

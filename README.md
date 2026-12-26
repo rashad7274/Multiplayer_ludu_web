@@ -13,11 +13,23 @@ npm run dev
 
 Open the local URL printed by Vite, usually `http://localhost:5173`. To play on a phone, run `npm run dev -- --host 0.0.0.0` and open Vite’s **Network** URL on the phone while connected to the same trusted Wi-Fi network. Open the same Network URL on each phone.
 
+## Match modes and custom rules
+
+Choose **Classic** or **Quick** in pass-and-play, Play vs Computer, or when creating a room. Team Up is a separate four-seat online mode. Classic keeps the original rules unless you change them. Each local rule combination has a separate save.
+
+- **Quick** starts one guti per player on its starting square. The first guti to finish by exact count wins the match immediately. The other three can enter on sixes.
+- **Protect same-color stacks** prevents opponents from landing on a pair or larger group of the same color outside safe squares. You can pass a stack. Safe squares still allow everyone to share.
+- **Capture before entering home** locks your home lane until your first capture. All four guti then have access. In Team Up, one capture unlocks both teammates. A locked guti continues around the outer track and must reach the lane entrance again.
+
+The host chooses the rules before creating the room. Everyone can see them in the lobby and match. Rematches retain the rules and reset capture progress.
+
 ## Play with 2–4 friends in a room
 
 All players open the same game URL and select **Play with friends**. Enter a nickname or use the assigned color name. The host chooses **Create room** and shares the six-character room code. Friends choose **Join room** and enter the code. In the lobby, select **Edit nickname & avatar** to personalize your seat. Pick a free color, or select **Swap** on an occupied color. The other player can accept by selecting your color. Only the host can remove guests before play starts. Removal frees the seat and does not ban the guest from joining again. The host can start once two seats are filled, or wait for a third and fourth player. Starting locks the roster. Classic turns go clockwise from Magma to Canopy, Volt, Monsoon and back to Magma, skipping empty corners and finished players. Roll on your own turn and tap a highlighted guti. The server chooses the die result, validates moves, and saves each accepted change. Clients check for updates roughly twice per second.
 
-Your own yard appears at the bottom right. Tap an emoji to react for three seconds. Each turn has 30 seconds for both rolling and moving. Bonus turns get a new clock. When time expires the server rolls if needed and picks a random legal move. The first room request after expiry triggers this check, so a fully unattended room does not keep playing in the background.
+Before starting, the host can use **Add computer** to fill open seats. Choose Easy, Medium or Hard for each bot. Bots can be removed and accept color swaps automatically. Only humans vote for rematches.
+
+Your own yard appears at the bottom right. Tap an emoji to react for three seconds. Each turn has 30 seconds for both rolling and moving. Bonus turns get a new clock. When time expires the server rolls if needed and uses Medium AI to choose a legal move. After 30 seconds without contact, further turns for an offline seat run at bot speed until that player reconnects. The first room request after expiry triggers this check, so a fully unattended room does not keep playing in the background.
 
 Refresh the tab to resume your seat. From a new tab in the same browser profile, use **Join room** with the original code to rejoin. The private seat credential stays in that browser. An inactive connection shows as offline after about 18 seconds. Disconnected players keep their seats and the clock continues. On the results screen, each player can vote for a rematch or withdraw their vote. The next match starts when everyone agrees. **Main menu** returns to the game mode selection.
 
@@ -27,7 +39,7 @@ Select **Pass & play** and choose 2, 3 or 4 players. Share the device in turn. E
 
 ## Play vs Computer
 
-Choose **Play vs Computer** from the main menu. Choose 2 players for one opposite-color bot or 4 players for three bots. Pick your color and select a difficulty to play. Your yard and die always appear at the bottom right. Magma opens when present, otherwise Canopy opens. Bots roll and move automatically in clockwise order. Easy picks a random legal piece. Medium weighs captures, safe squares, deployment and finishing. Hard also evaluates the best reply for each possible next roll. Each player count, color and difficulty combination saves its own match in your browser separately from pass-and-play. Reopen a difficulty to continue or use **Restart match** to begin again.
+Choose **Play vs Computer** from the main menu. Choose 2 players for one opposite-color bot or 4 players for three bots. Pick your color and select a difficulty to play. Your yard and die always appear at the bottom right. Magma opens when present, otherwise Canopy opens. Bots roll and move automatically in clockwise order. Easy picks a random legal piece. Medium weighs captures, safe squares, deployment and finishing. Hard also evaluates the best reply for each possible next roll. Each player count, color, rule set and difficulty combination saves its own match in your browser separately from pass-and-play. Reopen a difficulty to continue or use **Restart match** to begin again.
 
 ## Team Up (2v2)
 
@@ -35,7 +47,7 @@ Select **Team Up** before creating an online room. Magma and Volt play against C
 
 After bringing all four of your pieces home, use your rolls to move your teammate’s pieces. The first team to bring all eight pieces home wins. A unanimous rematch keeps the same teams.
 
-## How to play
+## How to play Classic
 
 1. Tap the die beside your name when it says **Tap to roll**. A six lets you bring a guti out of the yard onto its starting square or move one already on the board.
 2. A single legal guti moves automatically. When you have a choice, tap a highlighted guti. It hops along the track by the rolled count. The game skips the move if every piece is blocked by the entry or exact-finish rules.
@@ -57,7 +69,7 @@ For pass-and-play, the browser saves piece positions, the current player, and th
 | `npm run build` | Type-checks the app and builds production files into `dist/`. |
 | `npx vite preview` | Serves the production build locally after a successful build. |
 
-The tests cover entering the board, turn ownership, captures, safe squares, exact finishes, victory, and each player’s last roll. The integration test plays a full match through the HTTP API with two, three, and four separate seats, including reconnection and duplicate-request checks.
+The tests cover Quick wins, protected stacks, capture locks, custom rooms with computer seats, entering the board, turn ownership, captures, safe squares, exact finishes, victory, and each player’s last roll. The integration test plays a full match through the HTTP API with two, three, and four separate seats, including reconnection and duplicate-request checks.
 
 ## Host the online game
 

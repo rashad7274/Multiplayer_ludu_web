@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {fresh, roll, move, destination, won} from './rules.ts'
+import {fresh, roll, move, destination, won, bypass, homeLocked, legalPieces} from './rules.ts'
 test('opening rolls and turn ownership',()=>{
   assert.equal(roll(fresh(),2).player,1)
   const s=roll(fresh(),6)
@@ -210,4 +210,55 @@ test('custom lobby colors determine captures and clockwise turns',()=>{
   const next=roll(captured,1)
   assert.equal(next.player,1)
   assert.equal(roll(next,1).player,2)
+})
+
+test('protected stacks reject landing but allow passing, safe sharing and forced alternatives',()=>{
+  const s=fresh(2,false,{blocks:true})
+  s.pieces=[[26,28,-1,-1],[1,1,-1,-1]]
+  const pending={...s,die:1}
+  assert.deepEqual(legalPieces(pending),[1])
+  assert.equal(move(pending,0),pending)
+  assert.deepEqual(roll(s,1).pieces[0],[26,29,-1,-1])
+  assert.equal(move(roll(s,2),0).pieces[0][0],28)
+  s.pieces=[[25,-1,-1,-1],[0,0,-1,-1]]
+  assert.deepEqual(roll(s,1).pieces,[[26,-1,-1,-1],[0,0,-1,-1]])
+})
+
+test('Quick starts with one active guti and ends on the first exact finish',()=>{
+  const s=fresh(4,false,{quick:true})
+  assert.ok(s.pieces.every(row=>row.join()==='0,-1,-1,-1'))
+  s.pieces[0][0]=55
+  assert.equal(won(roll(s,2)),false)
+  const result=roll(s,1)
+  assert.equal(won(result),true)
+  assert.deepEqual(result.ranks,[0])
+  assert.equal(roll(result,6),result)
+})
+
+test('locked home uses the last outer square and a capture unlocks every guti',()=>{
+  const s=fresh(2,false,{requireCapture:true})
+  s.pieces[0][0]=50
+  const outside=roll(s,1)
+  assert.equal(outside.pieces[0][0],bypass)
+  assert.equal(roll({...outside,player:0},1).pieces[0][0],0)
+  assert.equal(roll(s,4).pieces[0][0],2)
+  s.pieces[1][0]=25
+  const capture=roll(s,1)
+  assert.equal(capture.pieces[1][0],-1)
+  assert.equal(homeLocked(capture,0),false)
+  assert.equal(homeLocked(capture,1),true)
+  capture.pieces[0][1]=50
+  assert.equal(move(roll(capture,1),1).pieces[0][1],51)
+})
+
+test('team capture unlocks partners and a bot can move for a teammate',()=>{
+  const s=fresh(4,true,{requireCapture:true,blocks:true})
+  s.pieces[0][0]=13
+  s.pieces[2][0]=1
+  const result=roll(s,1)
+  assert.deepEqual(result.unlocked,[true,true,false,false])
+  result.pieces[0].fill(56)
+  result.pieces[1]=[3,55,-1,-1]
+  const pending=roll(result,1)
+  assert.equal(computerChoice(pending,'Medium',null),1)
 })

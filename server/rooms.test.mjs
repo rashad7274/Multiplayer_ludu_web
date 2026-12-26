@@ -159,3 +159,56 @@ test('lobby ownership, swaps, reactions and authoritative timeout',async t=>{
   assert.equal(updates[0].match.die,0)
   assert.equal((await call(2,path)).seat,1)
 })
+
+test('custom rooms run multiple bots, recover disconnected seats, and rematch with human votes',async t=>{
+  let now=Date.now()
+  const service=roomsApi(':memory:',()=>now)
+  const server=createServer((req,res)=>service.handle(req,res,()=>res.end()))
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  t.after(async()=>{server.close();await service.close()})
+  const root='http://127.0.0.1:'+server.address().port+'/api/rooms'
+  const keys=[0,1].map(()=>randomBytes(24).toString('hex'))
+  let path=''
+  async function request(seat,body,status=200){
+    const url=root+path+(body?.type?'/action':body&&path?'/join':'')
+    const res=await fetch(url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+keys[seat]},body:body&&JSON.stringify(body)})
+    const data=await res.json()
+    assert.equal(res.status,status,JSON.stringify(data))
+    return data
+  }
+  await request(0,{teamUp:true,options:{quick:true}},400)
+  await request(0,{options:{blocks:'false'}},400)
+  const options={quick:true,blocks:true,requireCapture:true}
+  let room=await request(0,{options},201)
+  path='/'+room.id
+  room=await request(1,{})
+  const act=(seat,type,piece,status)=>request(seat,{type,piece,version:room.version},status)
+  await act(1,'addBot',1,403)
+  await act(0,'addBot',3,400)
+  room=await act(0,'addBot',0)
+  room=await act(0,'addBot',2)
+  assert.deepEqual(room.players.slice(2).map(p=>p.bot),['Easy','Hard'])
+  await act(0,'addBot',1,409)
+  room=await act(0,'start')
+  assert.deepEqual(room.match.options,options)
+  const start=room.version
+  now+=30001
+  room=await request(1)
+  assert.equal(room.version,start+1)
+  assert.equal(room.players[0].online,false)
+  assert.equal((await request(0)).seat,0)
+  for(let i=0;i<4000 && !won(room.match);i++){
+    now+=room.players[room.match.player].bot?1601:30001
+    const next=await request(0)
+    assert.equal(next.version,room.version+1)
+    room=next
+  }
+  assert.ok(won(room.match))
+  room=await act(0,'rematch')
+  assert.ok(won(room.match))
+  room=await act(1,'rematch')
+  assert.ok(!won(room.match))
+  assert.deepEqual(room.match.options,options)
+  assert.ok(room.match.pieces.every(row=>row[0]===0))
+  assert.equal(room.match.unlocked,undefined)
+})

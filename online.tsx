@@ -1,10 +1,10 @@
 import {difficulties} from './computer'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { colors, names, quadrant, teamName, won, type Match, type Player } from './rules'
+import { colors, names, quadrant, teamName, won, type Match, type Options, type Player } from './rules'
 
 export const avatars=['🐯','🐼','🦊','🐸','🦁','🐨','🐵','🐧']
 const emojis=['👏','😂','😮','🔥','😎','❤️']
-type Member={name:string,online:boolean,color:number,avatar:number,wants?:number,vote:boolean,reaction?:number}
+type Member={bot?:string,name:string,online:boolean,color:number,avatar:number,wants?:number,vote:boolean,reaction?:number}
 type Snapshot = {id:string, seat:Player, remaining:number, players:Member[], ready:boolean, started:boolean, version:number, match:Match}
 export type Room = Snapshot & {busy:boolean, act:(type:'roll'|'move'|'rematch'|'react',piece?:number)=>void}
 
@@ -23,11 +23,20 @@ async function request(path:string,key:string,body?:object):Promise<Snapshot>{
   return result
 }
 const message=(error:unknown)=>error instanceof Error?error.message:'Could not connect to the room.'
-export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:(count:number)=>void}){
+export function ruleLabel(options?:Options){
+  return [options?.quick?'Quick · First home wins':'',options?.blocks?'Protected stacks':'',options?.requireCapture?'Capture to unlock home':''].filter(Boolean).join(' · ')
+}
+export function GameMenu({onRoom}:{onRoom:(id:string)=>void}){
   const [screen,setScreen]=useState<'home'|'friends'|'join'|'computer'|'local'>('home')
   const [soloCount,setSoloCount]=useState(2)
   const [color,setColor]=useState(0)
   const [teamUp,setTeamUp]=useState(false)
+  const [quick,setQuick]=useState(false)
+  const [blocks,setBlocks]=useState(false)
+  const [requireCapture,setCapture]=useState(false)
+  const options={quick,blocks,requireCapture}
+  const flags=[quick?'quick':'',blocks?'blocks':'',requireCapture?'capture':''].filter(Boolean)
+  const suffix=flags.length?'?'+flags.join('&'):''
   const [nickname,setNickname]=useState('')
   const [code,setCode]=useState('')
   const [busy,setBusy]=useState(false)
@@ -39,7 +48,7 @@ export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:(cou
       const id=code.trim().toUpperCase()
       const token=creating?newKey():localStorage.getItem(storageKey(id)) || sessionStorage.getItem(storageKey(id)) || newKey()
       if(!creating)sessionStorage.setItem(storageKey(id),token)
-      const room=await request(creating?'':'/'+id+'/join',token,{name:nickname,teamUp:creating && teamUp})
+      const room=await request(creating?'':'/'+id+'/join',token,{name:nickname,teamUp:creating && teamUp,options:creating?options:undefined})
       localStorage.setItem(storageKey(room.id),token)
       onRoom(room.id)
     }catch(e){setError(message(e))}finally{setBusy(false)}
@@ -56,7 +65,7 @@ export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:(cou
     </div>
     <section className="menuChoices">
       <h1>Ludu <em>Club</em></h1>
-      <button onClick={()=>setScreen('friends')}>Play with friends<small>Online · Classic or 2v2</small></button>
+      <button onClick={()=>setScreen('friends')}>Play with friends<small>Online · Classic, Quick or 2v2</small></button>
       <button onClick={()=>setScreen('computer')}>Play vs Computer<small>Solo · Three difficulty levels</small></button>
       <button onClick={()=>setScreen('local')}>Pass &amp; play<small>One device · 2–4 players</small></button>
     </section>
@@ -65,9 +74,22 @@ export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:(cou
   return <main className="lobby"><section className="players onlineCard menuCard">
     <h1>{titles[screen]}</h1>
     {(screen==='friends'||screen==='join')&&<label>Your nickname<input maxLength={24} value={nickname} onChange={e=>setNickname(e.target.value)} placeholder="Your name" autoComplete="nickname"/></label>}
+    {screen!=='join'&&<>
+      <fieldset className="mode matchType"><legend>{screen==='friends'?'New room mode':'Match mode'}</legend>
+        <label><input type="radio" checked={!quick&&!teamUp} onChange={()=>{setQuick(false);setTeamUp(false)}}/> Classic</label>
+        <label><input type="radio" checked={quick} onChange={()=>{setQuick(true);setTeamUp(false)}}/> Quick</label>
+        {screen==='friends'&&<label><input type="radio" checked={teamUp} onChange={()=>{setTeamUp(true);setQuick(false)}}/> Team Up</label>}
+      </fieldset>
+      {quick&&<p>Start with one guti out. First guti home wins.</p>}
+      <details className="houseRules"><summary>Custom rules{blocks||requireCapture?' · On':''}</summary>
+        <label><input type="checkbox" checked={blocks} onChange={e=>setBlocks(e.target.checked)}/>Protect same-color stacks</label>
+        <label><input type="checkbox" checked={requireCapture} onChange={e=>setCapture(e.target.checked)}/>Capture before entering home</label>
+        {requireCapture&&<p>Keep circling until {teamUp?'your team captures':'you capture'} an opponent.</p>}
+      </details>
+    </>}
     {screen==='local'?<>
       <p>Choose how many people are sharing this device.</p>
-      {[2,3,4].map(count=><button key={count} className="restart seatChoice" onClick={()=>onLocal(count)}>
+      {[2,3,4].map(count=><button key={count} className="restart seatChoice" onClick={()=>{location.hash=(count===2?'local':'local-'+count)+suffix}}>
         {count} players <span aria-hidden="true">{colors.slice(0,count).map(color=><i key={color} className={'playerChip '+color}/>)}</span>
       </button>)}
     </>:screen==='computer'?<>
@@ -83,19 +105,15 @@ export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:(cou
           </button>)}
         </fieldset>
         <fieldset><legend>Choose difficulty to play</legend>
-          {difficulties.map(level=><button key={level} onClick={()=>{location.hash='computer-'+level+'-'+soloCount+'-'+colors[color]}}>{level}</button>)}
+          {difficulties.map(level=><button key={level} onClick={()=>{location.hash='computer-'+level+'-'+soloCount+'-'+colors[color]+suffix}}>{level}</button>)}
         </fieldset>
       </div>
     </>:screen==='friends'?<>
-    <fieldset className="mode"><legend>New room mode</legend>
-      <label><input type="radio" checked={!teamUp} onChange={()=>setTeamUp(false)}/> Classic · 2–4</label>
-      <label><input type="radio" checked={teamUp} onChange={()=>setTeamUp(true)}/> Team Up · 2v2</label>
-    </fieldset>
     {teamUp&&<p>{names[0]} and {names[1]} play against {names[2]} and {names[3]}.</p>}
     <button className="primary" disabled={busy} onClick={()=>enter(true)}>{busy?'Creating…':'Create room'}</button><button className="restart" disabled={busy} onClick={()=>{setError('');setScreen('join')}}>Join room</button></>:
     <form onSubmit={e=>{e.preventDefault();void enter(false)}}><label htmlFor="code">Enter the host’s 6-character room code</label><input id="code" className="codeInput" value={code} onChange={e=>setCode(e.target.value.toUpperCase())} autoFocus autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={6} pattern="[A-HJ-NP-Z2-9]{6}" required/><button className="primary" disabled={busy || code.length!==6}>{busy?'Joining…':'Join room'}</button></form>}
     {error&&<p role="alert">{error}</p>}
-    <button className="menuBack" disabled={busy} onClick={()=>{setError('');setScreen(screen==='join'?'friends':'home')}}>Back</button>
+    <button className="menuBack" disabled={busy} onClick={()=>{setTeamUp(false);setError('');setScreen(screen==='join'?'friends':'home')}}>Back</button>
   </section></main>
 }
 export function Reactions({room}:{room:Room}){
@@ -178,7 +196,7 @@ export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactN
       setKey(token);accept(data);setError('')
     }catch(e){setError(message(e))}finally{lock.current=false;setBusy(false)}
   }
-  async function act(type:'start'|'roll'|'move'|'rematch'|'profile'|'kick'|'color'|'react',piece?:number,profile?:{name:string,avatar:number}){
+  async function act(type:'start'|'roll'|'move'|'rematch'|'profile'|'kick'|'color'|'react'|'addBot',piece?:number,profile?:{name:string,avatar:number}){
     if(!snapshot || lock.current)return false
     lock.current=true;setBusy(true);setActionError('')
     let current=snapshot
@@ -204,21 +222,26 @@ export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactN
   if(removed)return <main className="lobby"><section className="players"><h1>Seat removed</h1><p>You no longer have a seat in this lobby.</p><a href="./">Main menu</a></section></main>
   const me=snapshot?.players[snapshot.seat]
   if(snapshot?.started)return <>{actionError&&<div role="alert" className="networkMessage">{actionError}</div>}{error&&<div role="status" className="networkMessage">{error} · Reconnecting…</div>}{children({...snapshot,busy,act})}</>
-  return <main className="lobby"><section className="players onlineCard"><small>LUDU CLUB</small><h1>{snapshot?.match.teamUp?'Team Up · 2v2':'Private game'}</h1>
+  return <main className="lobby"><section className="players onlineCard"><small>LUDU CLUB</small><h1>{snapshot?.match.teamUp?'Team Up · 2v2':snapshot?.match.options?.quick?'Quick game':'Private game'}</h1>
     {snapshot?<><p>Room code</p><strong className="roomCode">{id}</strong>
     <button className="restart" onClick={async()=>{try{await navigator.clipboard.writeText(id);setCopied(true)}catch{setError('Select the room code to copy it.')}}}>{copied?'Copied':'Copy code'}</button>
+    {ruleLabel(snapshot.match.options)&&<p className="ruleLabel">{ruleLabel(snapshot.match.options)}</p>}
     <h2>Players · {snapshot.players.length}/4</h2>
     {snapshot.players.map((p,i)=><div className={'row member '+colors[p.color]} key={i}>
       <Badge member={p}/><i className="playerChip"/>
-      <b>{p.name}{snapshot.seat===i?' (you)':''}<small>{snapshot.match.teamUp&&teamName(p.color)+' · '}{names[p.color]}{i===0?' · Host':''} · {p.online?'Online':'Offline'}</small></b>
+      <b>{p.name}{snapshot.seat===i?' (you)':''}<small>{snapshot.match.teamUp&&teamName(p.color)+' · '}{names[p.color]}{i===0?' · Host':''} · {p.bot?'CPU · '+p.bot:p.online?'Online':'Offline'}</small></b>
       {snapshot.seat===0 && i!==0 && <button className="removeSeat" disabled={busy} onClick={()=>act('kick',i)}>Remove</button>}
     </div>)}
+    {snapshot.seat===0&&snapshot.players.length<4&&<div className="soloSetup addBot"><fieldset>
+      <legend>Add computer</legend>
+      {difficulties.map((level,i)=><button disabled={busy} key={level} onClick={()=>act('addBot',i)}>+ {level}</button>)}
+    </fieldset></div>}
     {me&&<>
       <Profile member={me} busy={busy} save={(name,avatar)=>act('profile',undefined,{name,avatar})}/>
       <div className="soloSetup"><fieldset><legend>Your color</legend>
         {quadrant.map(c=>{
           const owner=snapshot.players.find(p=>p.color===c)
-          const label=c===me.color?'Yours':!owner?'Free':owner.wants===me.color?'Accept':me.wants===c?'Cancel':'Swap'
+          const label=c===me.color?'Yours':!owner?'Free':owner.bot?'Swap CPU':owner.wants===me.color?'Accept':me.wants===c?'Cancel':'Swap'
           return <button key={c} disabled={busy||c===me.color} aria-pressed={c===me.color} onClick={()=>act('color',c)}>
             <i className={'playerChip '+colors[c]}/>{names[c]}<small>{label}</small>
           </button>
