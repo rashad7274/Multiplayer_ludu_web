@@ -74,7 +74,7 @@ export function accounts(db,clock){
     if(action!=='/register'&&action!=='/login')fail(404,'Unknown account action.')
     const username=typeof body.username==='string'?body.username.trim().toLowerCase():''
     if(!/^[a-z0-9_]{3,24}$/.test(username))fail(400,'Use 3–24 letters, numbers or underscores.')
-    if(typeof body.password!=='string'||body.password.length<15||body.password.length>128)fail(400,'Use a password of 15–128 characters.')
+    if(typeof body.password!=='string'||body.password.length<8||body.password.length>128)fail(400,'Use a password of 8–128 characters.')
     const address=req.socket.remoteAddress
     for(const [key,entry] of attempts)if(entry.until<=clock())attempts.delete(key)
     for(const [key,max] of [['ip:'+address,40],['user:'+username,8]]){

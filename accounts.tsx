@@ -125,7 +125,7 @@ function ProfilePage(){
       <form onSubmit={submit} key={user?'edit':register?'new':'login'}>
         {!user&&<>
           <label>Username<input name="username" required pattern="[A-Za-z0-9_]{3,24}" autoComplete="username" placeholder="Letters, numbers or underscores"/></label>
-          <label>Password<input name="password" type="password" required minLength={15} maxLength={128} autoComplete={register?'new-password':'current-password'} placeholder="15 or more characters"/></label>
+          <label>Password<input name="password" type="password" required minLength={8} maxLength={128} autoComplete={register?'new-password':'current-password'} placeholder="8 or more characters"/></label>
         </>}
         {(register||user)&&<>
           <label>Public display name<input name="name" defaultValue={user?.name} autoComplete="nickname" required maxLength={24}/></label>

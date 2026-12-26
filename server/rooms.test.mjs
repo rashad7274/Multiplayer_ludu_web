@@ -236,9 +236,9 @@ test('accounts own their seats, record one result per game and exclude casual wi
     }
     return data
   }
-  const account={username:'player_1',password:randomBytes(18).toString('hex'),name:'Penguin',avatar:7}
+  const account={username:'player_1',password:randomBytes(4).toString('hex'),name:'Penguin',avatar:7}
   await call(0,'account/history',undefined,401)
-  await call(0,'account/register',{...account,password:'short'},400)
+  await call(0,'account/register',{...account,password:account.password.slice(0,7)},400)
   await call(0,'account/register',account)
   await call(1,'account/register',account,409)
   await call(1,'account/register',{...account,username:'player_2',name:'Tiger',avatar:0})
