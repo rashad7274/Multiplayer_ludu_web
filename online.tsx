@@ -2,6 +2,7 @@ import {difficulties} from './computer'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { colors, names, quadrant, teamName, won, type Match, type Options, type Player } from './rules'
 
+import {MobileTools,useOnline} from './mobile'
 import {avatars,AccountLinks} from './accounts'
 const emojis=['👏','😂','😮','🔥','😎','❤️']
 type Member={bot?:string,name:string,online:boolean,color:number,avatar:number,wants?:number,vote:boolean,reaction?:number}
@@ -27,6 +28,7 @@ export function ruleLabel(options?:Options){
   return [options?.quick?'Quick · First home wins':'',options?.blocks?'Protected stacks':'',options?.requireCapture?'Capture to unlock home':''].filter(Boolean).join(' · ')
 }
 export function GameMenu({onRoom}:{onRoom:(id:string)=>void}){
+  const {online,onOffline}=useOnline()
   const [screen,setScreen]=useState<'home'|'friends'|'join'|'computer'|'local'>('home')
   const [soloCount,setSoloCount]=useState(2)
   const [color,setColor]=useState(0)
@@ -65,10 +67,12 @@ export function GameMenu({onRoom}:{onRoom:(id:string)=>void}){
     </div>
     <section className="menuChoices">
       <h1>Ludu <em>Club</em></h1>
-      <button onClick={()=>setScreen('friends')}>Play with friends<small>Online · Classic, Quick or 2v2</small></button>
+      {!online&&<p className="offlineNote" role="status">Offline · Play solo or share this device.</p>}
+      <button disabled={!online} onClick={()=>setScreen('friends')}>Play with friends<small>Online · Classic, Quick or 2v2</small></button>
       <button onClick={()=>setScreen('computer')}>Play vs Computer<small>Solo · Three difficulty levels</small></button>
       <button onClick={()=>setScreen('local')}>Pass &amp; play<small>One device · 2–4 players</small></button>
-      <AccountLinks/>
+      {online&&<AccountLinks onOffline={onOffline}/>}
+      <MobileTools/>
     </section>
   </main>
   const titles={computer:'Play vs Computer',local:'Pass & play',friends:'Play with friends',join:'Join room'}

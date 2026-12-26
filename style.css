@@ -268,3 +268,24 @@ dialog{max-width:min(430px,90vw);padding:24px;border:1px solid #7384b4;border-ra
 .deviceGames{border-top:1px solid #ffffff26;margin-top:20px;padding-top:16px}
 .deviceGames summary{cursor:pointer;color:#ffdc71;font-weight:700}
 .accountPage .rankingNote,.onlineCard .rankingNote{color:#ffdf89;font-size:14px}
+
+.mobileTools{border-top:1px solid #ffffff24;padding-top:12px}
+.mobileTools>div{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.menuChoices .mobileTools button{background:#202746;color:#e4e8ff;border:1px solid #606a9b;border-radius:10px;padding:9px 11px;box-shadow:none;font-size:14px;font-weight:700}
+.menuChoices .mobileTools button[aria-pressed=true]{color:#ffe184;border-color:#e3bc60}
+.mobileTools p,.offlineNote{font-size:14px;color:#ffdf95;margin-top:10px}
+.mobileTools small{color:#8ce7be;font-size:13px;margin:10px 0}
+.menuChoices>button:disabled{filter:grayscale(1);opacity:.55;cursor:default}
+header .expand{margin-left:auto;padding:10px}
+header .expand+.soundButton{margin-left:5px}
+.expand [role=alert]{position:fixed;top:4px;right:4px;background:#303860;padding:8px;z-index:20}
+@media(max-width:450px){
+  header .expand,header .rulesButton{padding:7px}
+  header .rulesButton b{display:none}
+  header .brand h1{font-size:clamp(16px,5.5vw,23px)}
+  header .brand{gap:7px}
+}
+@media(max-width:335px){header .brandMark{display:none}}
+@media(display-mode:standalone),(display-mode:fullscreen){
+  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+}

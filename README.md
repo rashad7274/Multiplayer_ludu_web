@@ -13,6 +13,16 @@ npm run dev
 
 Open the local URL printed by Vite, usually `http://localhost:5173`. To play on a phone, run `npm run dev -- --host 0.0.0.0` and open Vite’s **Network** URL on the phone while connected to the same trusted Wi-Fi network. Open the same Network URL on each phone.
 
+## Install and play offline
+
+Run `npm run build`, then `npm start` and open the printed port on localhost. The service worker is enabled in production builds only. On a phone, open the deployed HTTPS site. An ordinary HTTP LAN address can run the game but does not provide the secure context required for offline installation.
+
+1. Open the main menu while connected and wait for **Ready for offline play**. The app caches its interface, game logic, icons and sound effects. It excludes account, leaderboard and room API responses.
+2. Select **Install app** when offered. On Android, try the browser menu. On iPhone or iPad, use Safari → Share → Add to Home Screen.
+3. Disconnect and reopen the game. **Play vs Computer** and **Pass & play** work offline, including Quick mode and local saves. Private rooms, accounts and online stats require a connection. Clearing browser storage can remove offline files and saves.
+4. Use the expand icon on the menu or game header for fullscreen where supported. Turn **Haptics** on in the menu for vibration on rolls, landings, captures and wins. This device preference starts off and is independent of sound. Unsupported controls are hidden.
+5. After deployment, use **Update available · Reload** on the menu when a new version is ready, or close all game windows and open again. The app does not force a reload during play.
+
 ## Accounts and match history
 
 Use **Profile / Sign in** on the main menu to create a username and password, choose a public nickname and avatar, or sign in. Guests can still play. Keep your password in a password manager. This version has no email or password recovery. The server uses scrypt password hashes and 14-day HttpOnly sessions. Sign out on shared devices.

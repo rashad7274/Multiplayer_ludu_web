@@ -6,6 +6,7 @@ import {colors, displayMessage, target, stepTo, onTrack, homeLocked, type Option
 import {ruleLabel, Badge, Reactions, GameMenu, OnlineRoom, type Room} from './online'
 import {AccountPage,recordDeviceGame} from './accounts'
 import './style.css'
+import {Fullscreen,pulse,cancelHaptics} from './mobile'
 import {enabled,play,silence,toggleSound} from './sound'
 
 function SoundButton(){
@@ -74,7 +75,7 @@ function Game({room,level,count=2,color=0,options={},suffix=''}:{options?:Option
   const setup=count===2 && color===0?'':'-'+count+'-'+colors[color]
   const saveKey=(level?'ludu-computer-v1-'+level+setup:'ludu-club-match-v1'+(count===2?'':'-'+count))+suffix
   const [s,set]=useState(()=>room?.match ?? load(saveKey,count,options))
-  useEffect(()=>silence,[])
+  useEffect(()=>()=>{silence();cancelHaptics()},[])
   const owner=pieceOwner(s)
   const [panel,show]=useState<'rules'|'restart'|null>(null)
   useEffect(()=>{if(room)return;try{localStorage.setItem(saveKey,JSON.stringify(s))}catch{}},[s,room,saveKey])
@@ -132,9 +133,11 @@ function Game({room,level,count=2,color=0,options={},suffix=''}:{options?:Option
     const from=s.pieces[owner][piece], to=result.pieces[owner][piece]
     const steps=duration&&from!==-1?s.die||result.lastRolls?.[s.player]||1:1
     for(let i=1;i<=steps;i++)void play('step',duration*i/steps)
+    const capture=s.pieces.some((row,p)=>row.some((n,i)=>n>=0 && result.pieces[p][i]===-1))
+    pulse(won(result)?[45,45,75,45,110]:to===56?[25,40,60]:capture?[35,30,35]:12,duration)
     if(won(result))void play('win',duration+(duration?520:0))
     else if(to===56)void play('home',duration)
-    else if(s.pieces.some((row,p)=>row.some((n,i)=>n>=0 && result.pieces[p][i]===-1))){
+    else if(capture){
       void play('capture',duration)
       void play('bonus',duration+200)
     }else if(result.player===s.player)void play('bonus',duration)
@@ -186,7 +189,7 @@ function Game({room,level,count=2,color=0,options={},suffix=''}:{options?:Option
         animateMove(piece,button,result)
       }else set(result)
     }
-    if(rolled)void play('roll')
+    if(rolled){pulse([15,40,15]);void play('roll')}
     if(!rolled || window.matchMedia('(prefers-reduced-motion: reduce)').matches){
       setRolling(null)
       land()
@@ -295,7 +298,7 @@ function Game({room,level,count=2,color=0,options={},suffix=''}:{options?:Option
     const legal=controlsEnabled&&!travel&&!!s.die&&owner===p&&target(s,i)!==null
     return <button key={p+','+i} data-token={p+'-'+i} className={'piece '+colors[seat(p)]+(legal?' legal':'')} style={travel?.player===p&&travel.piece===i?{visibility:'hidden'}:undefined} disabled={!legal} aria-label={names[seat(p)]+' piece '+(i+1)} onClick={event=>startMove(i,event.currentTarget)}><span/></button>
   }
-  return <main><header><div className="brand"><span className="brandMark"><Die value={5}/></span><h1>Ludu <em>Club</em></h1></div><SoundButton/><button className="rulesButton" onClick={()=>show('rules')}><b aria-hidden="true">?</b> Game rules</button></header>
+  return <main><header><div className="brand"><span className="brandMark"><Die value={5}/></span><h1>Ludu <em>Club</em></h1></div><Fullscreen/><SoundButton/><button className="rulesButton" onClick={()=>show('rules')}><b aria-hidden="true">?</b> Game rules</button></header>
     <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>{room?(s.teamUp?teamName(room.seat):'Online')+' · '+names[seat(room.seat)]:level?'You: '+names[color]+' · '+level:'Pass & play · '+count+' players'}</span></div><div className="trayPair">{diceTray(0)}{diceTray(1)}</div><div className="frame"><div className="board" ref={boardRef}>
     {palette.map((color,i)=>{
       const p=playerAt(cornerSeat(i))
@@ -336,10 +339,11 @@ function Game({room,level,count=2,color=0,options={},suffix=''}:{options?:Option
     </section>
     {menuLink}
     {!room&&<button className="restart" onClick={()=>show('restart')}>Restart match</button>}</aside></div>
-    {panel&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>show(null)}><h2>{panel==='rules'?'Game rules':'Restart match?'}</h2>{panel==='rules'?<p>{room&&'Your 30 seconds include rolling and choosing a guti. The server plays for you if time runs out. '}Roll a six to bring a piece out. A single legal piece moves automatically. Roll again after a six, a capture, or bringing a piece home. These bonuses give one extra roll per move. A third consecutive six is cancelled and ends your turn. {s.teamUp&&"Teammates share squares safely. "}Safe squares protect all guti. {s.options?.blocks?'You may pass an opposing stack of two or more same-color guti, but cannot land on it.':'Landing on opponents outside safe squares sends them back to the yard.'} {s.options?.requireCapture&&'Capture once to unlock the home lane. Until then keep circling. Teammates share this unlock.'} Pieces may share squares and pass each other. Follow your colored lane and reach the center by exact count. Finished guti stay in their matching center triangle. {s.options?.quick?"Quick starts with one guti out. The first player to bring one guti home wins.":s.teamUp?"Once your four guti are home, roll on your turn to move your teammate’s guti. The first team with all eight home wins.":"Bring all four home to secure your place. Finished players watch while others continue. The last remaining player takes the final place."}</p>:<p>This will clear the current match for all players.</p>}<button onClick={()=>show(null)}>{panel==='rules'?'Back to game':'Keep playing'}</button>{panel==='restart'&&<button onClick={()=>{silence();setRolling(null);setTravel(null);set(fresh(count,false,options));show(null)}}>Restart</button>}</dialog>}
+    {panel&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>show(null)}><h2>{panel==='rules'?'Game rules':'Restart match?'}</h2>{panel==='rules'?<p>{room&&'Your 30 seconds include rolling and choosing a guti. The server plays for you if time runs out. '}Roll a six to bring a piece out. A single legal piece moves automatically. Roll again after a six, a capture, or bringing a piece home. These bonuses give one extra roll per move. A third consecutive six is cancelled and ends your turn. {s.teamUp&&"Teammates share squares safely. "}Safe squares protect all guti. {s.options?.blocks?'You may pass an opposing stack of two or more same-color guti, but cannot land on it.':'Landing on opponents outside safe squares sends them back to the yard.'} {s.options?.requireCapture&&'Capture once to unlock the home lane. Until then keep circling. Teammates share this unlock.'} Pieces may share squares and pass each other. Follow your colored lane and reach the center by exact count. Finished guti stay in their matching center triangle. {s.options?.quick?"Quick starts with one guti out. The first player to bring one guti home wins.":s.teamUp?"Once your four guti are home, roll on your turn to move your teammate’s guti. The first team with all eight home wins.":"Bring all four home to secure your place. Finished players watch while others continue. The last remaining player takes the final place."}</p>:<p>This will clear the current match for all players.</p>}<button onClick={()=>show(null)}>{panel==='rules'?'Back to game':'Keep playing'}</button>{panel==='restart'&&<button onClick={()=>{silence();cancelHaptics();setRolling(null);setTravel(null);set(fresh(count,false,options));show(null)}}>Restart</button>}</dialog>}
   </main>
 }
 function App(){
+  const [openedOffline]=useState(!navigator.onLine)
   const [roomId,setRoomId]=useState(()=>new URLSearchParams(location.search).get('room') || sessionStorage.getItem('ludu-active-room'))
   const [route,setRoute]=useState(()=>location.hash)
   useEffect(()=>{
@@ -348,6 +352,10 @@ function App(){
     return ()=>window.removeEventListener('hashchange',sync)
   },[])
   if(route==="#leaders"||route==="#profile")return <AccountPage leaders={route==="#leaders"}/>
+  if(roomId&&openedOffline&&!navigator.onLine)return <main className="lobby"><section className="players">
+    <h1>You’re offline</h1><p>Reconnect and reload to resume your room, or play locally.</p>
+    <a href="./" onClick={()=>sessionStorage.removeItem('ludu-active-room')}>Play offline</a>
+  </section></main>
   if(roomId)return <OnlineRoom id={roomId}>{room=><Game room={room}/>}</OnlineRoom>
   const [path,params]=route.split('?')
   const flags=new URLSearchParams(params)

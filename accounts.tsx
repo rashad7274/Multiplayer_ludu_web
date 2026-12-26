@@ -18,9 +18,15 @@ async function api<T>(path:string,body?:object):Promise<T>{
 const message=(e:unknown)=>e instanceof Error?e.message:'Connection failed.'
 const rate=(games:number,wins:number)=>games?Math.round(wins/games*100)+'%':'—'
 
-export function AccountLinks(){
+export function AccountLinks({onOffline}:{onOffline:()=>void}){
   const [user,setUser]=useState<User|null>(null)
-  useEffect(()=>{void api<User|null>('').then(setUser).catch(()=>{})},[])
+  useEffect(()=>{
+    let live=true
+    void api<User|null>('').then(setUser).catch(e=>{
+      if(live && (e instanceof TypeError || e?.name==='TimeoutError'))onOffline()
+    })
+    return ()=>{live=false}
+  },[onOffline])
   return <nav className="accountLinks">
     <a href="#profile">{user?avatars[user.avatar]+' '+user.name:'Profile / Sign in'}</a>
     <a href="#leaders">🏆 Leaderboard</a>
