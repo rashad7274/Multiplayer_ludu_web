@@ -25,7 +25,7 @@ Select **Pass & play** and choose 2, 3 or 4 players. Share the device in turn. E
 
 ## Play vs Computer
 
-Choose **Play vs Computer** from the main menu. You play Magma and move first. Volt rolls and moves automatically using the same rules. Easy picks a random legal piece. Medium weighs captures, safe squares, deployment and finishing. Hard also evaluates the best reply for each possible next roll. Each difficulty saves its own match in your browser separately from pass-and-play. Reopen a difficulty to continue or use **Restart match** to begin again.
+Choose **Play vs Computer** from the main menu. Choose 2 players for one opposite-color bot or 4 players for three bots. Pick your color and select a difficulty to play. Your yard and die always appear at the bottom right. Magma opens when present, otherwise Canopy opens. Bots roll and move automatically in clockwise order. Easy picks a random legal piece. Medium weighs captures, safe squares, deployment and finishing. Hard also evaluates the best reply for each possible next roll. Each player count, color and difficulty combination saves its own match in your browser separately from pass-and-play. Reopen a difficulty to continue or use **Restart match** to begin again.
 
 ## Team Up (2v2)
 
@@ -39,7 +39,7 @@ After bringing all four of your pieces home, use your rolls to move your teammat
 2. A single legal guti moves automatically. When you have a choice, tap a highlighted guti. It hops along the track by the rolled count. The game skips the move if every piece is blocked by the entry or exact-finish rules.
 3. Land on an opponent to send every opposing guti on that square back to the yard. Starred squares protect their occupants. Pieces can share a square and pass each other.
 4. Roll again after a six, capture, or exact finish. Bonuses on the same move give one extra roll. A third consecutive six ends the turn without moving a piece. The first two moves stand. Each player’s die shows their most recent roll.
-5. Follow your colored home lane and reach the center by exact count. A finished guti appears in its yard with a check mark. Bring all four home first to win. Finished players keep watching while the other players compete for the remaining places. The last player automatically takes the final place. The host can select **Play again** after the final results appear.
+5. Follow your colored home lane and reach the center by exact count. A finished guti stays in its matching center triangle. Bring all four home first to win. Finished players keep watching while the other players compete for the remaining places. The last player automatically takes the final place. The host can select **Play again** after the final results appear.
 
 Open **Game rules** during a match for a reminder. In local play, **Restart match** asks for confirmation before starting over. The game respects the device’s reduced-motion preference for rolls and moves.
 

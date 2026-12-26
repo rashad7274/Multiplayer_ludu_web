@@ -162,3 +162,40 @@ test('computer takes a capture and prioritizes finishing over ordinary progress'
   s.pieces[1]=[14,55,-1,-1]
   for(const level of ['Medium','Hard'] as const)assert.equal(computerChoice(roll(s,1),level),1)
 })
+
+test('solo matches allow any human seat and leave every other seat to AI',()=>{
+  for(const count of [2,4]){
+    for(const human of [0,1,2,3] as const){
+      if(human>=count)continue
+      for(const player of [0,1,2,3] as const){
+        if(player>=count)continue
+        const pending=roll({...fresh(count),player},6)
+        for(const level of difficulties){
+          const piece=computerChoice(pending,level,human)
+          if(player===human)assert.equal(piece,null)
+          else assert.ok(piece!==null && move(pending,piece)!==pending)
+        }
+      }
+    }
+  }
+})
+
+test('three bots complete the rankings after the human finishes first',()=>{
+  let s=fresh(4)
+  s.pieces[0]=[56,56,56,55]
+  s=roll(s,1)
+  let seed=42
+  for(let turns=0;turns<2000 && !won(s);turns++){
+    assert.notEqual(s.player,0)
+    seed=seed*16807%2147483647
+    s=roll(s,1+seed%6)
+    if(s.die){
+      const piece=computerChoice(s,'Hard',0)
+      assert.notEqual(piece,null)
+      s=move(s,piece!)
+    }
+  }
+  assert.ok(won(s))
+  assert.equal(s.ranks?.[0],0)
+  assert.equal(new Set(s.ranks).size,4)
+})

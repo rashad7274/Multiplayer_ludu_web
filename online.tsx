@@ -1,6 +1,6 @@
 import {difficulties} from './computer'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { colors, names, teamName, type Match, type Player } from './rules'
+import { colors, names, quadrant, teamName, type Match, type Player } from './rules'
 
 type Snapshot = {id:string, seat:Player, players:{name:string,online:boolean}[], ready:boolean, started:boolean, version:number, match:Match}
 export type Room = Snapshot & {busy:boolean, act:(type:'roll'|'move'|'rematch',piece?:number)=>void}
@@ -22,6 +22,8 @@ async function request(path:string,key:string,body?:object):Promise<Snapshot>{
 const message=(error:unknown)=>error instanceof Error?error.message:'Could not connect to the room.'
 export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:(count:number)=>void}){
   const [screen,setScreen]=useState<'home'|'friends'|'join'|'computer'|'local'>('home')
+  const [soloCount,setSoloCount]=useState(2)
+  const [color,setColor]=useState(0)
   const [teamUp,setTeamUp]=useState(false)
   const [nickname,setNickname]=useState('')
   const [code,setCode]=useState('')
@@ -66,8 +68,21 @@ export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:(cou
         {count} players <span aria-hidden="true">{colors.slice(0,count).map(color=><i key={color} className={'playerChip '+color}/>)}</span>
       </button>)}
     </>:screen==='computer'?<>
-      <p>You play {names[0]}. Choose {names[1]}’s difficulty.</p>
-      {difficulties.map(level=><button key={level} className="restart" onClick={()=>{location.hash='computer-'+level}}>{level}</button>)}
+      <div className="soloSetup">
+        <fieldset><legend>Players</legend>
+          {[2,4].map(n=><button key={n} aria-pressed={soloCount===n} onClick={()=>setSoloCount(n)}>
+            {n} players<small>You + {n-1} CPU</small>
+          </button>)}
+        </fieldset>
+        <fieldset><legend>Your color</legend>
+          {quadrant.map(p=><button key={p} aria-pressed={color===p} onClick={()=>setColor(p)}>
+            <i className={'playerChip '+colors[p]}/>{names[p]}<small>{colors[p]}</small>
+          </button>)}
+        </fieldset>
+        <fieldset><legend>Choose difficulty to play</legend>
+          {difficulties.map(level=><button key={level} onClick={()=>{location.hash='computer-'+level+'-'+soloCount+'-'+colors[color]}}>{level}</button>)}
+        </fieldset>
+      </div>
     </>:screen==='friends'?<>
     <fieldset className="mode"><legend>New room mode</legend>
       <label><input type="radio" checked={!teamUp} onChange={()=>setTeamUp(false)}/> Classic · 2–4</label>
