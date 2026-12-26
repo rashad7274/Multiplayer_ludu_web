@@ -1,6 +1,6 @@
 # Ludu Club
 
-Ludu Club is a web game for private online rooms of 2–4 players or local pass-and-play for 2–4 players built with React, TypeScript, and Vite. Invite a friend or share a phone, tap your die, and move one of your four numbered pieces (*guti*) directly on the board. Magma (red) plays first, followed clockwise by Canopy (green), Volt (yellow) and Monsoon (blue).
+Ludu Club is a web game for private online rooms of 2–4 players or local pass-and-play for 2–4 players built with React, TypeScript, and Vite. Invite a friend or share a phone, tap your die, and move one of your four pieces (*guti*) directly on the board. Magma (red) plays first, followed clockwise by Canopy (green), Volt (yellow) and Monsoon (blue).
 
 ## Run locally
 
@@ -15,9 +15,11 @@ Open the local URL printed by Vite, usually `http://localhost:5173`. To play on 
 
 ## Play with 2–4 friends in a room
 
-All players open the same game URL and select **Play with friends**. Enter a nickname or use the assigned color name. The host chooses **Create room** and shares the six-character room code. Friends choose **Join room** and enter the code. Everyone sees the nicknames and assigned colors in the lobby. The host can start once two seats are filled, or wait for a third and fourth player. Starting locks the roster. Classic turns go clockwise from Magma to Canopy, Volt, Monsoon and back to Magma, skipping empty corners and finished players. Roll on your own turn and tap a highlighted guti. The server chooses the die result, validates moves, and saves each accepted change. Clients check for updates roughly twice per second.
+All players open the same game URL and select **Play with friends**. Enter a nickname or use the assigned color name. The host chooses **Create room** and shares the six-character room code. Friends choose **Join room** and enter the code. In the lobby, select **Edit nickname & avatar** to personalize your seat. Pick a free color, or select **Swap** on an occupied color. The other player can accept by selecting your color. Only the host can remove guests before play starts. Removal frees the seat and does not ban the guest from joining again. The host can start once two seats are filled, or wait for a third and fourth player. Starting locks the roster. Classic turns go clockwise from Magma to Canopy, Volt, Monsoon and back to Magma, skipping empty corners and finished players. Roll on your own turn and tap a highlighted guti. The server chooses the die result, validates moves, and saves each accepted change. Clients check for updates roughly twice per second.
 
-Refresh the tab to resume your seat, including a pending roll. From a new tab in the same browser profile, use **Join room** with the original code to rejoin. The private seat credential stays in that browser. An inactive connection shows as offline after about 18 seconds. The seat and pending turn are reserved until that player returns. The winner screen shows the player’s nickname and color, and the host can start a rematch with the same roster. **Main menu** returns to the game mode selection.
+Your own yard appears at the bottom right. Tap an emoji to react for three seconds. Each turn has 30 seconds for both rolling and moving. Bonus turns get a new clock. When time expires the server rolls if needed and picks a random legal move. The first room request after expiry triggers this check, so a fully unattended room does not keep playing in the background.
+
+Refresh the tab to resume your seat. From a new tab in the same browser profile, use **Join room** with the original code to rejoin. The private seat credential stays in that browser. An inactive connection shows as offline after about 18 seconds. Disconnected players keep their seats and the clock continues. On the results screen, each player can vote for a rematch or withdraw their vote. The next match starts when everyone agrees. **Main menu** returns to the game mode selection.
 
 ## Pass & play
 
@@ -29,9 +31,9 @@ Choose **Play vs Computer** from the main menu. Choose 2 players for one opposit
 
 ## Team Up (2v2)
 
-Select **Team Up** before creating an online room. The host and first guest play as Magma and Volt. The next two guests take Canopy and Monsoon. The host can start when all four seats are filled. Turns alternate between teams clockwise, starting with Magma, Canopy, Volt, then Monsoon. Teammates can share squares safely.
+Select **Team Up** before creating an online room. Magma and Volt play against Canopy and Monsoon. Lobby color changes determine the teams. The host can start when all four seats are filled. Turns alternate between teams clockwise, starting with Magma, Canopy, Volt, then Monsoon. Teammates can share squares safely.
 
-After bringing all four of your pieces home, use your rolls to move your teammate’s pieces. The first team to bring all eight pieces home wins. The host can rematch with the same teams.
+After bringing all four of your pieces home, use your rolls to move your teammate’s pieces. The first team to bring all eight pieces home wins. A unanimous rematch keeps the same teams.
 
 ## How to play
 
@@ -39,7 +41,7 @@ After bringing all four of your pieces home, use your rolls to move your teammat
 2. A single legal guti moves automatically. When you have a choice, tap a highlighted guti. It hops along the track by the rolled count. The game skips the move if every piece is blocked by the entry or exact-finish rules.
 3. Land on an opponent to send every opposing guti on that square back to the yard. Starred squares protect their occupants. Pieces can share a square and pass each other.
 4. Roll again after a six, capture, or exact finish. Bonuses on the same move give one extra roll. A third consecutive six ends the turn without moving a piece. The first two moves stand. Each player’s die shows their most recent roll.
-5. Follow your colored home lane and reach the center by exact count. A finished guti stays in its matching center triangle. Bring all four home first to win. Finished players keep watching while the other players compete for the remaining places. The last player automatically takes the final place. The host can select **Play again** after the final results appear.
+5. Follow your colored home lane and reach the center by exact count. A finished guti stays in its matching center triangle. Bring all four home first to win. Finished players keep watching while the other players compete for the remaining places. The last player automatically takes the final place. Online players can vote for a rematch after the final results appear.
 
 Open **Game rules** during a match for a reminder. In local play, **Restart match** asks for confirmation before starting over. The game respects the device’s reduced-motion preference for rolls and moves.
 
@@ -85,3 +87,9 @@ Local development uses SQLite at `.ludu/rooms.sqlite` when `DATABASE_URL` is uns
 | [style.css](style.css) | Responsive board layout, player colors, pieces, dice, and controls. |
 | [package.json](package.json) and [package-lock.json](package-lock.json) | npm scripts, dependencies, and locked versions for reproducible installs. |
 | [tsconfig.json](tsconfig.json) | TypeScript settings for the app and rules engine. |
+
+## Sound effects
+
+Use the speaker button next to Game rules or on the results screen. Sound starts after a browser interaction. Muting is saved on this device across game modes.
+
+The bundled sound effects in `public/sounds` come from [game-sound-effects 0.2.6](https://www.npmjs.com/package/game-sound-effects/v/0.2.6) under CC0. Kenney supplied dice-shake-1 and dice-throw-3 (mixed for the roll), click1 and confirmation_001. The OpenGameArt collection supplied pop-2, chime-2 and applause-1.

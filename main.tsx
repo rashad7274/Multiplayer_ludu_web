@@ -3,8 +3,19 @@ import {computerChoice, difficulties, type Difficulty} from './computer'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {createRoot} from 'react-dom/client'
 import {colors, displayMessage, destination, fresh, move, names, places, pieceOwner, teams, teamName, standings, quadrant, roll, safe, square, won, type Player, type Match} from './rules'
-import {GameMenu, OnlineRoom, type Room} from './online'
+import {Badge, Reactions, GameMenu, OnlineRoom, type Room} from './online'
 import './style.css'
+import {enabled,play,silence,toggleSound} from './sound'
+
+function SoundButton(){
+  const [on,setOn]=useState(enabled)
+  return <button type="button" className="rulesButton soundButton" aria-pressed={on} aria-label="Sound effects" title={on?'Mute sounds':'Enable sounds'} onClick={()=>setOn(toggleSound())}>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 9h4l5-5v16l-5-5H3z"/>
+      <path d={on?'M16 8q4 4 0 8M19 5q7 7 0 14':'M16 9l6 6m0-6l-6 6'}/>
+    </svg>
+  </button>
+}
 
 type Point = [number, number]
 const quarter: Point[] = [[1,6],[2,6],[3,6],[4,6],[5,6],[6,5],[6,4],[6,3],[6,2],[6,1],[6,0],[7,0],[8,0]]
@@ -51,16 +62,18 @@ function Confetti(){
 function Game({room,level,count=2,color=0}:{room?:Room,level?:Difficulty,count?:number,color?:number}){
   // Both opposite pairs share the same relative track and safe-square pattern.
   const offset=level && count===2 && color>=2?2:0
-  const seat=(p:number)=>p+offset
+  const seat=(p:number)=>room?.players[p]?.color ?? p+offset
+  const playerAt=(c:number)=>room?room.players.findIndex(p=>p.color===c):c-offset
   const human=(color-offset) as Player
   // Only rotate the view. Saved positions and turn order use the original seats.
-  const turns=level?2-quadrant[color]:0
+  const turns=room?2-quadrant[seat(room.seat)]:level?2-quadrant[color]:0
   const cornerSeat=(corner:number)=>quadrant.indexOf((corner+4-turns)%4)
   const viewSeat=(p:number)=>quadrant.indexOf((quadrant[seat(p)]+turns)%4)
   const palette=[0,1,2,3].map(corner=>colors[cornerSeat(corner)])
   const setup=count===2 && color===0?'':'-'+count+'-'+colors[color]
   const saveKey=level?'ludu-computer-v1-'+level+setup:'ludu-club-match-v1'+(count===2?'':'-'+count)
   const [s,set]=useState(()=>room?.match ?? load(saveKey,count))
+  useEffect(()=>silence,[])
   const owner=pieceOwner(s)
   const [panel,show]=useState<'rules'|'restart'|null>(null)
   useEffect(()=>{if(room)return;try{localStorage.setItem(saveKey,JSON.stringify(s))}catch{}},[s,room,saveKey])
@@ -114,9 +127,21 @@ function Game({room,level,count=2,color=0}:{room?:Room,level?:Difficulty,count?:
     const result=move(s,piece)
     if(result!==s) animateMove(piece,button,result)
   }
+  function soundMove(piece:number,result:Match,duration:number){
+    const from=s.pieces[owner][piece], to=result.pieces[owner][piece]
+    const steps=duration?to-from:1
+    for(let i=1;i<=steps;i++)void play('step',duration*i/steps)
+    if(won(result))void play('win',duration+(duration?520:0))
+    else if(to===56)void play('home',duration)
+    else if(s.pieces.some((row,p)=>row.some((n,i)=>n>=0 && result.pieces[p][i]===-1))){
+      void play('capture',duration)
+      void play('bonus',duration+200)
+    }else if(result.player===s.player)void play('bonus',duration)
+  }
   function animateMove(piece:number,button:HTMLButtonElement,result:Match){
     const board=boardRef.current
     if(!board || !button.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+      soundMove(piece,result,0)
       set(result)
       return
     }
@@ -140,7 +165,9 @@ function Game({room,level,count=2,color=0}:{room?:Room,level?:Difficulty,count?:
     }
     const capture=s.pieces.some((row,p)=>row.some((n,i)=>n>=0 && result.pieces[p][i]===-1))
     const pause=to===56?520:capture?420:0
-    setTravel({player:owner,piece,frames,pause,duration:from===-1?300:(to-from)*155,result})
+    const duration=from===-1?300:(to-from)*155
+    soundMove(piece,result,duration)
+    setTravel({player:owner,piece,frames,pause,duration,result})
   }
   // A forced move is saved with its roll. Replay both stages from that one result.
   useLayoutEffect(()=>{
@@ -156,6 +183,7 @@ function Game({room,level,count=2,color=0}:{room?:Room,level?:Difficulty,count?:
         animateMove(piece,button,result)
       }else set(result)
     }
+    if(rolled)void play('roll')
     if(!rolled || window.matchMedia('(prefers-reduced-motion: reduce)').matches){
       setRolling(null)
       land()
@@ -199,7 +227,7 @@ function Game({room,level,count=2,color=0}:{room?:Room,level?:Difficulty,count?:
     return <div className={'row '+colors[seat(p)]} key={p}>
       <i className="playerChip" aria-hidden="true"/>
       <b>{playerName(p)}{level && p!==human?' (CPU)':room?.seat===p || (level && p===human)?' (you)':''}
-        {member&&<small className="presence">{names[p]} · {member.online?'Online':'Offline'}</small>}
+        {member&&<small className="presence">{names[seat(p)]} · {member.online?'Online':'Offline'}</small>}
       </b>
       {rank>=0?<span className="place">{places[rank]}</span>:<span>{s.pieces[p].filter(n=>n===56).length} / 4 home</span>}
     </div>
@@ -218,25 +246,28 @@ function Game({room,level,count=2,color=0}:{room?:Room,level?:Difficulty,count?:
   if(finished){
     const winner=s.teamUp?s.player:ranks[0]
     return <main className="lobby">{celebrate.current&&<Confetti/>}<section className="players results">
-      <small>MATCH RESULTS</small>
+      <div className="resultHeading"><small>MATCH RESULTS</small><SoundButton/></div>
       <h1 className={colors[seat(winner)]}>{s.teamUp?teamName(winner):playerName(winner)} wins!</h1>
       {s.teamUp?teamRows():ranks.map(playerRow)}
-      {room && room.seat!==0?<p>Waiting for the host to start a rematch.</p>:
-        <button className="primary" disabled={room?.busy} onClick={()=>room?room.act('rematch'):set(fresh(count))}>Play again</button>}
+      {room?<div className="votes">
+        <p>{room.players.filter(p=>p.vote).length} / {room.players.length} want a rematch</p>
+        <p>{room.players.filter(p=>p.vote).map(p=>p.name).join(', ')}</p>
+        <button className="primary" disabled={room.busy} onClick={()=>room.act('rematch')}>{room.players[room.seat].vote?'Withdraw vote':'Vote for rematch'}</button>
+      </div>:<button className="primary" onClick={()=>{silence();set(fresh(count))}}>Play again</button>}
       {menuLink}
     </section></main>
   }
   const playing=s.pieces.map((_,p)=>p as Player).filter(p=>!ranks.includes(p))
   function diceTray(corner:Player){
-    const player=(cornerSeat(corner)-offset) as Player
+    const player=playerAt(cornerSeat(corner)) as Player
     if(player<0 || player>=s.pieces.length)return null
     const active=s.player===player && !finished
     const spinning=active && (rolling!==null || onlineRoll===player)
     const ready=active && controlsEnabled && !travel && !s.die && !spinning
     const value=(spinning && (rolling ?? room?.match.lastRolls?.[player])) || (travel?.result.lastRolls?.[player]) || (active && s.die) || s.lastRolls?.[player] || 1
     return <div className={'diceTray '+(corner===0||corner===3?'leftTray ':'rightTray ')+colors[seat(player)]+(active?' current':'')+(ready?' ready':'')+(spinning?' spinning':'')}>
-      <span className="playerChip" aria-hidden="true"/>
-      <div className="trayLabel"><strong>{playerName(player)}</strong><small>{ranks.includes(player)?places[ranks.indexOf(player)]:spinning?'Rolling…':active&&computerTurn?(travel?'Moving…':'Thinking…'):room && room.seat!==player && active?'Their turn':ready?'Tap to roll':active&&travel?'Moving…':active?'Choose a piece':finished?'Game over':'Waiting'}</small></div>
+      {room?<Badge member={room.players[player]}/>:<span className="playerChip" aria-hidden="true"/>}
+      <div className="trayLabel"><strong>{playerName(player)}</strong><small>{room&&active?<time className={room.remaining<=5000?'urgent':''}>{Math.ceil(room.remaining/1000)}s </time>:null}{ranks.includes(player)?places[ranks.indexOf(player)]:spinning?'Rolling…':active&&computerTurn?(travel?'Moving…':'Thinking…'):room && room.seat!==player && active?'Their turn':ready?'Tap to roll':active&&travel?'Moving…':active?'Choose a piece':finished?'Game over':'Waiting'}</small></div>
       <button className="rollDie" disabled={!ready} aria-label={names[seat(player)]+', roll die. Showing '+value} onClick={()=>room?room.act('roll'):setRolling(1+Math.floor(Math.random()*6))}>
         <Cube face={Number.isInteger(value)&&value>=1&&value<=6?value:1}/>
       </button>
@@ -253,10 +284,10 @@ function Game({room,level,count=2,color=0}:{room?:Room,level?:Difficulty,count?:
     const legal=controlsEnabled&&!travel&&!!s.die&&owner===p&&destination(s.pieces[p][i],s.die)!==null
     return <button key={p+','+i} data-token={p+'-'+i} className={'piece '+colors[seat(p)]+(legal?' legal':'')} style={travel?.player===p&&travel.piece===i?{visibility:'hidden'}:undefined} disabled={!legal} aria-label={names[seat(p)]+' piece '+(i+1)} onClick={event=>startMove(i,event.currentTarget)}><span/></button>
   }
-  return <main><header><div className="brand"><span className="brandMark"><Die value={5}/></span><h1>Ludu <em>Club</em></h1></div><button className="rulesButton" onClick={()=>show('rules')}><b aria-hidden="true">?</b> Game rules</button></header>
-    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>{room?(s.teamUp?teamName(room.seat):'Online')+' · You are '+names[room.seat]:level?'You: '+names[color]+' · '+level:'Pass & play · '+count+' players'}</span></div><div className="trayPair">{diceTray(0)}{diceTray(1)}</div><div className="frame"><div className="board" ref={boardRef}>
+  return <main><header><div className="brand"><span className="brandMark"><Die value={5}/></span><h1>Ludu <em>Club</em></h1></div><SoundButton/><button className="rulesButton" onClick={()=>show('rules')}><b aria-hidden="true">?</b> Game rules</button></header>
+    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>{room?(s.teamUp?teamName(room.seat):'Online')+' · '+names[seat(room.seat)]:level?'You: '+names[color]+' · '+level:'Pass & play · '+count+' players'}</span></div><div className="trayPair">{diceTray(0)}{diceTray(1)}</div><div className="frame"><div className="board" ref={boardRef}>
     {palette.map((color,i)=>{
-      const p=cornerSeat(i)-offset
+      const p=playerAt(cornerSeat(i))
       return <div key={color} className={'yard '+color} style={{gridColumn:(i===0||i===3?'1':'10')+' / span 6',gridRow:(i<2?'1':'10')+' / span 6'}}><div className="yardInset">{[0,1,2,3].map(n=><div className="socket" data-yard={p+'-'+n} key={n}>{p>=0 && p<s.pieces.length && s.pieces[p][n]===-1 && pawn(p,n)}</div>)}</div></div>
     })}
     {Array.from({length:225},(_,k)=>{
@@ -283,7 +314,7 @@ function Game({room,level,count=2,color=0}:{room?:Room,level?:Difficulty,count?:
     {travel?.pause && travel.result.pieces[travel.player][travel.piece]===56 ?
       <strong aria-hidden="true" className="homeBurst" style={{animationDelay:travel.duration+'ms'}}>★ HOME! ★</strong>:null}
     <div className="hub" style={{transform:`rotate(${turns*90}deg)`}} aria-hidden="true"></div></div></div><div className="trayPair lower">{diceTray(3)}{diceTray(2)}</div></section>
-    <aside><p className="matchMessage" role="status">{offset?displayMessage(s.message).replace(/\b(Magma|Volt)\b/g,name=>playerName(names.indexOf(name))):displayMessage(s.message)}</p>
+    <aside>{room&&<Reactions room={room}/>}<p className="matchMessage" role="status">{offset?displayMessage(s.message).replace(/\b(Magma|Volt)\b/g,name=>playerName(names.indexOf(name))):displayMessage(s.message)}</p>
     {s.teamUp && owner!==s.player && <p className="watching">{names[s.player]} is moving {names[owner]}’s guti.</p>}
     {watching&&<p className="watching">You finished {places[ranks.indexOf(room.seat)]}. Watching {playerName(s.player)}’s turn.</p>}
     <section className="players"><h3>{s.teamUp?'Team Up':ranks.length?'Live standings':'Players'}</h3>
@@ -292,7 +323,7 @@ function Game({room,level,count=2,color=0}:{room?:Room,level?:Difficulty,count?:
     </section>
     {menuLink}
     {!room&&<button className="restart" onClick={()=>show('restart')}>Restart match</button>}</aside></div>
-    {panel&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>show(null)}><h2>{panel==='rules'?'Game rules':'Restart match?'}</h2>{panel==='rules'?<p>Roll a six to bring a piece out. A single legal piece moves automatically. Roll again after a six, a capture, or bringing a piece home. These bonuses give one extra roll per move. A third consecutive six is cancelled and ends your turn. {s.teamUp&&"Teammates share squares safely. "}Landing on opponents sends all their pieces on that square back to the yard, except on starred squares. Pieces may share squares and pass each other. Follow your colored lane and reach the center by exact count. Finished guti stay in their matching center triangle. {s.teamUp?"Once your four guti are home, roll on your turn to move your teammate’s guti. The first team with all eight home wins.":"Bring all four home to secure your place. Finished players watch while others continue. The last remaining player takes the final place."}</p>:<p>This will clear the current match for all players.</p>}<button onClick={()=>show(null)}>{panel==='rules'?'Back to game':'Keep playing'}</button>{panel==='restart'&&<button onClick={()=>{setRolling(null);setTravel(null);set(fresh(count));show(null)}}>Restart</button>}</dialog>}
+    {panel&&<dialog ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={()=>show(null)}><h2>{panel==='rules'?'Game rules':'Restart match?'}</h2>{panel==='rules'?<p>{room&&'Your 30 seconds include rolling and choosing a guti. The server plays for you if time runs out. '}Roll a six to bring a piece out. A single legal piece moves automatically. Roll again after a six, a capture, or bringing a piece home. These bonuses give one extra roll per move. A third consecutive six is cancelled and ends your turn. {s.teamUp&&"Teammates share squares safely. "}Landing on opponents sends all their pieces on that square back to the yard, except on starred squares. Pieces may share squares and pass each other. Follow your colored lane and reach the center by exact count. Finished guti stay in their matching center triangle. {s.teamUp?"Once your four guti are home, roll on your turn to move your teammate’s guti. The first team with all eight home wins.":"Bring all four home to secure your place. Finished players watch while others continue. The last remaining player takes the final place."}</p>:<p>This will clear the current match for all players.</p>}<button onClick={()=>show(null)}>{panel==='rules'?'Back to game':'Keep playing'}</button>{panel==='restart'&&<button onClick={()=>{silence();setRolling(null);setTravel(null);set(fresh(count));show(null)}}>Restart</button>}</dialog>}
   </main>
 }
 function App(){

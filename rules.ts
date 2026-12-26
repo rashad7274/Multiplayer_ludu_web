@@ -1,5 +1,5 @@
 export type Player = 0 | 1 | 2 | 3
-export type Match = { teamUp?: boolean, pieces: number[][], player: Player, die: number, message: string, lastRolls?: number[], sixes?: number, ranks?: Player[] }
+export type Match = { seats?: number[], teamUp?: boolean, pieces: number[][], player: Player, die: number, message: string, lastRolls?: number[], sixes?: number, ranks?: Player[] }
 export const names = ['Magma', 'Volt', 'Canopy', 'Monsoon']
 export const colors = ['red','yellow','green','blue']
 export function displayMessage(message:string){
@@ -33,11 +33,13 @@ export function won(s:Match){
   if(s.teamUp)return teams[Math.floor(s.player/2)].every(p=>s.pieces[p].every(n=>n===56))
   return s.ranks ? s.ranks.length===s.pieces.length : standings(s).length>0
 }
+const colorOf=(s:Match,p:number)=>s.seats?.[p] ?? p
 function nextPlayer(s:Match):Player {
   for(let offset=1;offset<quadrant.length;offset++){
-    const corner=(quadrant[s.player]+offset)%quadrant.length
-    const candidate=quadrant.indexOf(corner) as Player
-    if(candidate<s.pieces.length && !s.ranks?.includes(candidate))return candidate
+    const corner=(quadrant[colorOf(s,s.player)]+offset)%quadrant.length
+    const color=quadrant.indexOf(corner)
+    const candidate=(s.seats?s.seats.indexOf(color):color) as Player
+    if(candidate>=0 && candidate<s.pieces.length && !s.ranks?.includes(candidate))return candidate
   }
   return s.player
 }
@@ -46,7 +48,7 @@ export function roll(s: Match, die: number): Match {
   const lastRolls = s.pieces.map((_,i)=>s.lastRolls?.[i] ?? 0)
   lastRolls[s.player] = die
   const sixes = die === 6 ? (s.sixes ?? 0) + 1 : 0
-  const name = names[s.player]
+  const name = names[colorOf(s,s.player)]
   if (sixes >= 3) {
     return {...s, lastRolls, sixes:0, player:nextPlayer(s),
       message:name + ' rolled three sixes in a row. Third roll cancelled.'}
@@ -67,19 +69,19 @@ export function move(s: Match, i: number): Match {
   if (next === null) return s
   const pieces = s.pieces.map(row => [...row])
   pieces[owner][i] = next
-  const cell = square(next, owner)
+  const cell = square(next,colorOf(s,owner))
   let captured = 0
   if(next<=50 && !safe(cell)){
     pieces.forEach((row,opponent)=>{
       if(opponent===owner || (s.teamUp && teamName(opponent)===teamName(owner))) return
       pieces[opponent]=row.map(p=>{
-        if(p<0 || p>50 || square(p,opponent)!==cell) return p
+        if(p<0 || p>50 || square(p,colorOf(s,opponent))!==cell) return p
         captured++
         return -1
       })
     })
   }
-  const name = names[s.player]
+  const name = names[colorOf(s,s.player)]
   if(s.teamUp && won({...s,pieces})){
     return {...s,pieces,die:0,sixes:0,message:teamName(s.player)+' wins!'}
   }
@@ -88,16 +90,16 @@ export function move(s: Match, i: number): Match {
     const player = nextPlayer(s)
     if(ranks.length===pieces.length-1){
       ranks.push(player)
-      return {...s,pieces,ranks,player:ranks[0],die:0,sixes:0,message:names[ranks[0]]+' wins!'}
+      return {...s,pieces,ranks,player:ranks[0],die:0,sixes:0,message:names[colorOf(s,ranks[0])]+' wins!'}
     }
     return {...s,pieces,ranks,player,die:0,sixes:0,
-      message:name+' finished '+places[ranks.length-1]+'. '+names[player]+' rolls next.'}
+      message:name+' finished '+places[ranks.length-1]+'. '+names[colorOf(s,player)]+' rolls next.'}
   }
   const bonus = s.die === 6 || captured > 0 || next === 56
   let action = 'moved piece ' + (i+1)
   if(captured) action = 'captured ' + captured + (captured===1?' piece':' pieces')
   if(next===56) action = 'brought piece ' + (i+1) + ' home'
-  if(owner!==s.player) action+=' for '+names[owner]
+  if(owner!==s.player) action+=' for '+names[colorOf(s,owner)]
   return {...s, pieces, die:0, player:bonus ? s.player : nextPlayer(s),
     sixes:s.die===6 ? s.sixes ?? 1 : 0,
     message:name+' '+action+(bonus?' and rolls again.':'.')}

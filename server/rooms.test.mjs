@@ -91,8 +91,71 @@ for(const mode of [2,3,4,'team']) test(mode+' mode can reconnect and finish a pr
     assert.equal(new Set(room.match.ranks).size,count)
     assert.equal(room.match.player,room.match.ranks[0])
   }
-  const rematch=await call(path+'/action',0,{type:'rematch',version:room.version})
+  let rematch=room
+  for(let i=0;i<count;i++){
+    rematch=await call(path+'/action',i,{type:'rematch',version:rematch.version})
+    if(i<count-1){
+      assert.ok(won(rematch.match))
+      assert.equal(rematch.players[i].vote,true)
+    }
+  }
+  assert.ok(rematch.players.every(p=>!p.vote))
   assert.equal(rematch.match.teamUp,teamUp)
   assert.equal(rematch.match.ranks?.length ?? 0,0)
   assert.deepEqual(rematch.match.pieces,Array.from({length:count},()=>Array(4).fill(-1)))
+})
+
+test('lobby ownership, swaps, reactions and authoritative timeout',async t=>{
+  let now=Date.now()
+  const api=roomsApi(':memory:',()=>now)
+  const server=createServer((req,res)=>api.handle(req,res,()=>res.end()))
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  t.after(async()=>{server.close();await api.close()})
+  const root='http://127.0.0.1:'+server.address().port+'/api/rooms'
+  const keys=Array.from({length:3},()=>randomBytes(24).toString('hex'))
+  async function call(seat,path,body,status=200){
+    const response=await fetch(root+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+keys[seat]},body:body&&JSON.stringify(body)})
+    const data=await response.json()
+    assert.equal(response.status,status,JSON.stringify(data))
+    return data
+  }
+  let room=await call(0,'',{},201)
+  const path='/'+room.id
+  async function act(seat,type,piece,status=200,extra={}){
+    const result=await call(seat,path+'/action',{type,piece,version:room.version,...extra},status)
+    if(status===200)room=result
+  }
+  await act(0,'color',2)
+  room=await call(1,path+'/join',{})
+  room=await call(2,path+'/join',{})
+  await act(1,'kick',2,403)
+  await act(0,'kick',1)
+  await call(1,path,undefined,403)
+  await act(2,'profile',undefined,200,{name:'Guest',avatar:5})
+  assert.equal(room.players[1].avatar,5)
+  await act(2,'color',2)
+  assert.equal(room.players[0].color,2)
+  await act(0,'color',1)
+  assert.deepEqual(room.players.map(p=>p.color),[1,2])
+  await act(0,'start')
+  assert.equal(room.match.player,1)
+  await act(0,'kick',1,403)
+  const version=room.version
+  now+=2000
+  await act(0,'react',3)
+  assert.equal(room.version,version)
+  assert.equal(room.remaining,28000)
+  assert.equal(room.players[0].reaction,3)
+  await act(0,'react',2,429)
+  now+=27999
+  room=await call(0,path)
+  assert.equal(room.players[1].online,false)
+  assert.equal(room.players[0].reaction,undefined)
+  assert.equal(room.version,version)
+  now++
+  const updates=await Promise.all([call(0,path),call(0,path)])
+  assert.deepEqual(updates[0].match,updates[1].match)
+  assert.equal(updates[0].version,version+1)
+  assert.equal(updates[0].match.die,0)
+  assert.equal((await call(2,path)).seat,1)
 })

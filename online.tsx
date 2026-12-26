@@ -1,9 +1,12 @@
 import {difficulties} from './computer'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { colors, names, quadrant, teamName, type Match, type Player } from './rules'
+import { colors, names, quadrant, teamName, won, type Match, type Player } from './rules'
 
-type Snapshot = {id:string, seat:Player, players:{name:string,online:boolean}[], ready:boolean, started:boolean, version:number, match:Match}
-export type Room = Snapshot & {busy:boolean, act:(type:'roll'|'move'|'rematch',piece?:number)=>void}
+export const avatars=['🐯','🐼','🦊','🐸','🦁','🐨','🐵','🐧']
+const emojis=['👏','😂','😮','🔥','😎','❤️']
+type Member={name:string,online:boolean,color:number,avatar:number,wants?:number,vote:boolean,reaction?:number}
+type Snapshot = {id:string, seat:Player, remaining:number, players:Member[], ready:boolean, started:boolean, version:number, match:Match}
+export type Room = Snapshot & {busy:boolean, act:(type:'roll'|'move'|'rematch'|'react',piece?:number)=>void}
 
 function newKey(){
   return Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>n.toString(16).padStart(2,'0')).join('')
@@ -16,7 +19,7 @@ async function request(path:string,key:string,body?:object):Promise<Snapshot>{
   })
   if(!response.headers.get('content-type')?.includes('application/json')) throw Error('The room server is unavailable.')
   const result=await response.json()
-  if(!response.ok) throw Error(result.error)
+  if(!response.ok) throw Object.assign(Error(result.error),{status:response.status})
   return result
 }
 const message=(error:unknown)=>error instanceof Error?error.message:'Could not connect to the room.'
@@ -88,24 +91,57 @@ export function GameMenu({onRoom,onLocal}:{onRoom:(id:string)=>void,onLocal:(cou
       <label><input type="radio" checked={!teamUp} onChange={()=>setTeamUp(false)}/> Classic · 2–4</label>
       <label><input type="radio" checked={teamUp} onChange={()=>setTeamUp(true)}/> Team Up · 2v2</label>
     </fieldset>
-    {teamUp&&<p>First two players take {names[0]} and {names[1]}. The next two take {names[2]} and {names[3]}.</p>}
+    {teamUp&&<p>{names[0]} and {names[1]} play against {names[2]} and {names[3]}.</p>}
     <button className="primary" disabled={busy} onClick={()=>enter(true)}>{busy?'Creating…':'Create room'}</button><button className="restart" disabled={busy} onClick={()=>{setError('');setScreen('join')}}>Join room</button></>:
     <form onSubmit={e=>{e.preventDefault();void enter(false)}}><label htmlFor="code">Enter the host’s 6-character room code</label><input id="code" className="codeInput" value={code} onChange={e=>setCode(e.target.value.toUpperCase())} autoFocus autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={6} pattern="[A-HJ-NP-Z2-9]{6}" required/><button className="primary" disabled={busy || code.length!==6}>{busy?'Joining…':'Join room'}</button></form>}
     {error&&<p role="alert">{error}</p>}
     <button className="menuBack" disabled={busy} onClick={()=>{setError('');setScreen(screen==='join'?'friends':'home')}}>Back</button>
   </section></main>
 }
+export function Reactions({room}:{room:Room}){
+  const [cool,setCool]=useState(false)
+  useEffect(()=>{
+    if(!cool)return
+    const timer=setTimeout(()=>setCool(false),1300)
+    return ()=>clearTimeout(timer)
+  },[cool])
+  return <div className="reactions" role="group" aria-label="Send a reaction">
+    {emojis.map((emoji,i)=><button key={emoji} disabled={room.busy||cool} onClick={()=>{room.act('react',i);setCool(true)}}>{emoji}</button>)}
+  </div>
+}
+export function Badge({member}:{member:Member}){
+  return <span className="avatar">{avatars[member.avatar]}{member.reaction!==undefined&&<b role="status">{emojis[member.reaction]}</b>}</span>
+}
+function Profile({member,save,busy}:{member:Member,save:(name:string,avatar:number)=>Promise<boolean>,busy:boolean}){
+  const [name,setName]=useState(member.name)
+  const [avatar,setAvatar]=useState(member.avatar)
+  const [editing,edit]=useState(false)
+  if(!editing)return <button className="menuBack" onClick={()=>{setName(member.name);setAvatar(member.avatar);edit(true)}}>Edit nickname &amp; avatar</button>
+  return <form className="profile" onSubmit={async e=>{e.preventDefault();if(await save(name,avatar))edit(false)}}>
+    <label>Nickname<input maxLength={24} value={name} onChange={e=>setName(e.target.value)}/></label>
+    <div className="avatarChoices">{avatars.map((icon,i)=><button type="button" key={icon} aria-pressed={avatar===i} onClick={()=>setAvatar(i)}>{icon}</button>)}</div>
+    <button className="primary" disabled={busy}>Save profile</button>
+  </form>
+}
 export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactNode}){
   const [snapshot,setSnapshot]=useState<Snapshot|null>(null)
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
+  const [actionError,setActionError]=useState('')
+  useEffect(()=>{
+    if(!actionError)return
+    const timer=setTimeout(()=>setActionError(''),4000)
+    return ()=>clearTimeout(timer)
+  },[actionError])
+  const [removed,setRemoved]=useState(false)
   const [copied,setCopied]=useState(false)
   const lock=useRef(false)
   const [key,setKey]=useState(()=>{try{return localStorage.getItem(storageKey(id)) || ''}catch{return ''}})
   const accept=useCallback((data:Snapshot)=>setSnapshot(old=>{
     if(!old || data.version>old.version)return data
-    if(data.version<old.version || data.players.every((p,i)=>p.online===old.players[i]?.online))return old
-    return {...old,players:data.players}
+    if(data.version<old.version)return old
+    // Keep match identity stable across presence, clock and reaction updates.
+    return {...old,players:data.players,remaining:data.remaining}
   }),[])
   useEffect(()=>{
     if(!key)return
@@ -115,7 +151,17 @@ export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactN
       try{
         const data=await request('/'+id,key)
         if(live){accept(data);setError('')}
-      }catch(e){if(live)setError(message(e))}
+      }catch(e){
+        if(!live)return
+        if(e instanceof Error && 'status' in e && e.status===403){
+          setRemoved(true)
+          sessionStorage.removeItem('ludu-active-room')
+          localStorage.removeItem(storageKey(id))
+          sessionStorage.removeItem(storageKey(id))
+          return
+        }
+        setError(message(e))
+      }
       if(live)timer=window.setTimeout(sync,document.hidden?2000:550)
     }
     void sync()
@@ -132,22 +178,57 @@ export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactN
       setKey(token);accept(data);setError('')
     }catch(e){setError(message(e))}finally{lock.current=false;setBusy(false)}
   }
-  async function act(type:'start'|'roll'|'move'|'rematch',piece?:number){
-    if(!snapshot || lock.current)return
-    lock.current=true;setBusy(true)
+  async function act(type:'start'|'roll'|'move'|'rematch'|'profile'|'kick'|'color'|'react',piece?:number,profile?:{name:string,avatar:number}){
+    if(!snapshot || lock.current)return false
+    lock.current=true;setBusy(true);setActionError('')
+    let current=snapshot
     try{
-      accept(await request('/'+id+'/action',key,{type,piece,version:snapshot.version}))
-      setError('')
-    }catch(e){setError(message(e))}finally{lock.current=false;setBusy(false)}
+      for(let attempt=0;;attempt++){
+        try{
+          accept(await request('/'+id+'/action',key,{type,piece,...profile,version:current.version}))
+          return true
+        }catch(e){
+          // Only reapply personal edits and votes. Moves and seat removals depend on the exact board/lobby.
+          if(!(e instanceof Error && 'status' in e && e.status===409) ||
+              attempt>=3 || (type!=='profile' && type!=='rematch'))throw e
+          current=await request('/'+id,key)
+          accept(current)
+          if(type==='profile' && current.started)throw e
+          if(type==='rematch' && (!won(current.match) ||
+              current.players[current.seat].vote!==snapshot.players[snapshot.seat].vote))return true
+        }
+      }
+    }catch(e){setActionError(message(e));return false}
+    finally{lock.current=false;setBusy(false)}
   }
-  if(snapshot?.started)return <>{error&&<div role="status" className="networkMessage">{error} · Reconnecting…</div>}{children({...snapshot,busy,act})}</>
+  if(removed)return <main className="lobby"><section className="players"><h1>Seat removed</h1><p>You no longer have a seat in this lobby.</p><a href="./">Main menu</a></section></main>
+  const me=snapshot?.players[snapshot.seat]
+  if(snapshot?.started)return <>{actionError&&<div role="alert" className="networkMessage">{actionError}</div>}{error&&<div role="status" className="networkMessage">{error} · Reconnecting…</div>}{children({...snapshot,busy,act})}</>
   return <main className="lobby"><section className="players onlineCard"><small>LUDU CLUB</small><h1>{snapshot?.match.teamUp?'Team Up · 2v2':'Private game'}</h1>
     {snapshot?<><p>Room code</p><strong className="roomCode">{id}</strong>
     <button className="restart" onClick={async()=>{try{await navigator.clipboard.writeText(id);setCopied(true)}catch{setError('Select the room code to copy it.')}}}>{copied?'Copied':'Copy code'}</button>
     <h2>Players · {snapshot.players.length}/4</h2>
-    {snapshot.players.map((p,i)=><div className={'row '+colors[i]} key={i}><i className="playerChip"/><b>{p.name}</b><span>{snapshot.match.teamUp&&teamName(i)+' · '}{names[i]}{i===0?' · Host':''} · {p.online?'Online':'Offline'}</span></div>)}
+    {snapshot.players.map((p,i)=><div className={'row member '+colors[p.color]} key={i}>
+      <Badge member={p}/><i className="playerChip"/>
+      <b>{p.name}{snapshot.seat===i?' (you)':''}<small>{snapshot.match.teamUp&&teamName(p.color)+' · '}{names[p.color]}{i===0?' · Host':''} · {p.online?'Online':'Offline'}</small></b>
+      {snapshot.seat===0 && i!==0 && <button className="removeSeat" disabled={busy} onClick={()=>act('kick',i)}>Remove</button>}
+    </div>)}
+    {me&&<>
+      <Profile member={me} busy={busy} save={(name,avatar)=>act('profile',undefined,{name,avatar})}/>
+      <div className="soloSetup"><fieldset><legend>Your color</legend>
+        {quadrant.map(c=>{
+          const owner=snapshot.players.find(p=>p.color===c)
+          const label=c===me.color?'Yours':!owner?'Free':owner.wants===me.color?'Accept':me.wants===c?'Cancel':'Swap'
+          return <button key={c} disabled={busy||c===me.color} aria-pressed={c===me.color} onClick={()=>act('color',c)}>
+            <i className={'playerChip '+colors[c]}/>{names[c]}<small>{label}</small>
+          </button>
+        })}
+      </fieldset></div>
+      {snapshot.players.map(p=>p.wants===me.color&&<p key={p.color}>{p.name} wants to swap. Select {names[p.color]} to accept.</p>)}
+      {me.wants!==undefined&&<p>Waiting for {names[me.wants]} to accept your swap.</p>}
+    </>}
     <p role="status">{snapshot.match.teamUp&&!snapshot.ready?'Waiting for four players to join.':snapshot.seat===0?(snapshot.ready?snapshot.match.teamUp?'Both teams are ready.':'Start now or wait for more friends.':'Waiting for a friend to join.'):'Waiting for the host to start.'}</p>
     {snapshot.seat===0&&<button className="primary" disabled={!snapshot.ready || busy} onClick={()=>act('start')}>Start game</button>}</>:
     key?<p>Reconnecting to your seat…</p>:<><p>Join the lobby to play with your friends.</p><button className="primary" disabled={busy} onClick={join}>{busy?'Joining…':'Join room'}</button></>}
-    {error&&<p role="alert">{error}</p>}<a href="./" onClick={()=>sessionStorage.removeItem('ludu-active-room')}>Main menu</a></section></main>
+    {actionError&&<p role="alert">{actionError}</p>}{error&&<p role="alert">{error}</p>}<a href="./" onClick={()=>sessionStorage.removeItem('ludu-active-room')}>Main menu</a></section></main>
 }

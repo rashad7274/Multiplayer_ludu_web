@@ -199,3 +199,15 @@ test('three bots complete the rankings after the human finishes first',()=>{
   assert.equal(s.ranks?.[0],0)
   assert.equal(new Set(s.ranks).size,4)
 })
+
+test('custom lobby colors determine captures and clockwise turns',()=>{
+  const state={...fresh(3),seats:[2,3,0]}
+  state.pieces[0][0]=0
+  state.pieces[2][0]=14
+  const captured=roll(state,1)
+  assert.equal(captured.pieces[2][0],-1)
+  assert.match(captured.message,/Canopy captured/)
+  const next=roll(captured,1)
+  assert.equal(next.player,1)
+  assert.equal(roll(next,1).player,2)
+})
