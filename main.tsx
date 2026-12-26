@@ -61,6 +61,21 @@ function Confetti(){
   )}</div>
 }
 
+function Countdown({remaining,version}:{remaining:number,version:number}){
+  const [seconds,setSeconds]=useState(Math.ceil(remaining/1000))
+  useEffect(()=>{
+    const end=performance.now()+remaining
+    let timer=0
+    function tick(){
+      const left=Math.max(0,end-performance.now())
+      setSeconds(Math.ceil(left/1000))
+      if(left>0)timer=window.setTimeout(tick,(left%1000||1000)+5)
+    }
+    tick()
+    return ()=>clearTimeout(timer)
+  },[remaining,version])
+  return <time className={seconds<=5?'urgent':''}>{seconds}s </time>
+}
 function Game({room,level,count=2,color=0,options={},suffix=''}:{options?:Options,suffix?:string,room?:Room,level?:Difficulty,count?:number,color?:number}){
   // Both opposite pairs share the same relative track and safe-square pattern.
   const offset=level && count===2 && color>=2?2:0
@@ -281,7 +296,7 @@ function Game({room,level,count=2,color=0,options={},suffix=''}:{options?:Option
     const value=(spinning && (rolling ?? room?.match.lastRolls?.[player])) || (travel?.result.lastRolls?.[player]) || (active && s.die) || s.lastRolls?.[player] || 1
     return <div className={'diceTray '+(corner===0||corner===3?'leftTray ':'rightTray ')+colors[seat(player)]+(active?' current':'')+(ready?' ready':'')+(spinning?' spinning':'')}>
       {room?<Badge member={room.players[player]}/>:<span className="playerChip" aria-hidden="true"/>}
-      <div className="trayLabel"><strong>{playerName(player)}</strong><small>{room&&active&&!room.players[player].bot?<time className={room.remaining<=5000?'urgent':''}>{Math.ceil(room.remaining/1000)}s </time>:null}{ranks.includes(player)?places[ranks.indexOf(player)]:spinning?'Rolling…':active&&(computerTurn||room?.players[player].bot)?(travel?'Moving…':'Thinking…'):room && room.seat!==player && active?'Their turn':ready?'Tap to roll':active&&travel?'Moving…':active?'Choose a piece':finished?'Game over':'Waiting'}</small></div>
+      <div className="trayLabel"><strong>{playerName(player)}</strong><small>{room&&active&&!room.players[player].bot?<Countdown remaining={room.remaining} version={room.version}/>:null}{ranks.includes(player)?places[ranks.indexOf(player)]:spinning?'Rolling…':active&&(computerTurn||room?.players[player].bot)?(travel?'Moving…':'Thinking…'):room && room.seat!==player && active?'Their turn':ready?'Tap to roll':active&&travel?'Moving…':active?'Choose a piece':finished?'Game over':'Waiting'}</small></div>
       <button className="rollDie" disabled={!ready} aria-label={names[seat(player)]+', roll die. Showing '+value} onClick={()=>room?room.act('roll'):setRolling(1+Math.floor(Math.random()*6))}>
         <Cube face={Number.isInteger(value)&&value>=1&&value<=6?value:1}/>
       </button>
@@ -299,7 +314,7 @@ function Game({room,level,count=2,color=0,options={},suffix=''}:{options?:Option
     return <button key={p+','+i} data-token={p+'-'+i} className={'piece '+colors[seat(p)]+(legal?' legal':'')} style={travel?.player===p&&travel.piece===i?{visibility:'hidden'}:undefined} disabled={!legal} aria-label={names[seat(p)]+' piece '+(i+1)} onClick={event=>startMove(i,event.currentTarget)}><span/></button>
   }
   return <main><header><div className="brand"><span className="brandMark"><Die value={5}/></span><h1>Ludu <em>Club</em></h1></div><Fullscreen/><SoundButton/><button className="rulesButton" onClick={()=>show('rules')}><b aria-hidden="true">?</b> Game rules</button></header>
-    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>{room?(s.teamUp?teamName(room.seat):'Online')+' · '+names[seat(room.seat)]:level?'You: '+names[color]+' · '+level:'Pass & play · '+count+' players'}</span></div><div className="trayPair">{diceTray(0)}{diceTray(1)}</div><div className="frame"><div className="board" ref={boardRef}>
+    <div className="layout"><section className="table" aria-label="Ludu board"><div className="tableHeading"><h2>Game table</h2><span>{room?(s.teamUp?teamName(room.seat):room.live?'Live':'Polling')+' · '+names[seat(room.seat)]:level?'You: '+names[color]+' · '+level:'Pass & play · '+count+' players'}</span></div><div className="trayPair">{diceTray(0)}{diceTray(1)}</div><div className="frame"><div className="board" ref={boardRef}>
     {palette.map((color,i)=>{
       const p=playerAt(cornerSeat(i))
       return <div key={color} className={'yard '+color} style={{gridColumn:(i===0||i===3?'1':'10')+' / span 6',gridRow:(i<2?'1':'10')+' / span 6'}}><div className="yardInset">{[0,1,2,3].map(n=><div className="socket" data-yard={p+'-'+n} key={n}>{p>=0 && p<s.pieces.length && s.pieces[p][n]===-1 && pawn(p,n)}</div>)}</div></div>

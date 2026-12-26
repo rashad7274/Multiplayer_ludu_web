@@ -1,5 +1,6 @@
 import { randomInt, createHash } from 'node:crypto'
 import { computerChoice, difficulties } from '../computer.ts'
+import { liveRooms } from './live.mjs'
 import { accounts } from './accounts.mjs'
 import { roomDatabase } from './database.mjs'
 import { fresh, move, roll, won, names, quadrant } from '../rules.ts'
@@ -44,7 +45,7 @@ export function roomsApi(file,clock=Date.now){
     // Allow a full disconnect grace period, then play subsequent turns at bot speed.
     return Math.min(start+30000,Math.max(start+botDelay,(lastSeen??start)+30000))
   }
-  async function timeout(row,seat){
+  async function timeout(row,seat,fromLive=false){
     if(!row.started || clock()<Number(row.updated)+botDelay)return row
     const state=JSON.parse(row.state)
     if(won(state))return row
@@ -60,7 +61,8 @@ export function roomsApi(file,clock=Date.now){
       const choice=computerChoice(result,actor.bot || 'Medium',null)
       if(choice!==null)result=move(result,choice)
     }
-    await account.save({...row,updated:clock()},rosterOf(row),result,saveMove)
+    const saved=await account.save({...row,updated:clock()},rosterOf(row),result,saveMove)
+    if(saved.changes && !fromLive)live.notify(row.id)
     return read.get(row.id)
   }
   const heartbeat=db.prepare(`INSERT INTO ${db.presence} VALUES(?,?,?) ON CONFLICT(room,seat) DO UPDATE SET seen=excluded.seen WHERE excluded.seen-presence.seen>=4000`)
@@ -69,7 +71,10 @@ export function roomsApi(file,clock=Date.now){
     const roster=rosterOf(row)
     if(!roster[seat])fail(403,'Your seat is no longer available.')
     await heartbeat.run(row.id,roster[seat].slot,now)
-    const seen=new Map((await presence.all(row.id)).map(p=>[p.seat,Number(p.seen)]))
+    return present(row,seat,roster,now,await presence.all(row.id))
+  }
+  function present(row,seat,roster,now,records){
+    const seen=new Map(records.map(p=>[p.seat,Number(p.seen)]))
     const players=roster.map(({name,slot,color,avatar,vote,wants,reaction,reacted,bot})=>({
       name:name||names[color],color,avatar,wants,bot,vote:!!vote,
       online:!!bot || (seen.get(slot)??0)>=now-18000,
@@ -80,12 +85,62 @@ export function roomsApi(file,clock=Date.now){
     const remaining=row.started?Math.max(0,deadline(row,actor,seen.get(actor.slot))-now):30000
     return {id:row.id,seat,players,remaining,ranked:roster.every(p=>!!p.account),signedIn:!!roster[seat].account,ready:players.length>=(match.teamUp?4:2),started:!!row.started,version:row.version,match}
   }
+  const live=liveRooms(async(id,token,req)=>{
+    const row=await read.get(id)
+    const key=hash(token)
+    const member=row && rosterOf(row).find(p=>p.key===key)
+    if(!member || (member.account && (await account.current(req))?.id!==member.account))
+      fail(403,'Seat unavailable.')
+    return key
+  },async(id,peers)=>{
+    let row=await read.get(id)
+    if(!row){for(const peer of peers)peer.ws.close(1008);return 6000}
+    const roster=rosterOf(row)
+    const active=[]
+    const now=clock()
+    await Promise.all(peers.map(async peer=>{
+      const member=roster.find(p=>p.key===peer.key)
+      if(!member || (member.account && (await account.current(peer.req))?.id!==member.account)){
+        peer.ws.close(1008)
+        return
+      }
+      if(peer.ws.readyState!==1)return
+      if(!peer.lastBeat || now-peer.lastBeat>=4000){
+        await heartbeat.run(id,member.slot,now)
+        peer.lastBeat=now
+      }
+      active.push(peer)
+    }))
+    if(!active.length)return 6000
+    // Connected seats already have a heartbeat. Avoid another presence query
+    // when the current player is watching this room on this server.
+    const actor=JSON.parse(row.state).player
+    const watching=active.some(peer=>peer.key===roster[actor]?.key)
+    row=await timeout(row,watching?actor:-1,true)
+    const latest=rosterOf(row)
+    const records=await presence.all(id)
+    let delay=6000
+    const sent=clock()
+    for(const peer of active){
+      const seat=latest.findIndex(p=>p.key===peer.key)
+      if(seat<0){peer.ws.close(1008);continue}
+      const data=present(row,seat,latest,sent,records)
+      if(data.started&&!won(data.match))delay=Math.min(delay,Math.max(30,data.remaining+5))
+      if(peer.ws.readyState===1)peer.ws.send(JSON.stringify(data))
+    }
+    for(const player of latest){
+      const remaining=player.reacted+3000-sent
+      if(remaining>0)delay=Math.min(delay,remaining+5)
+    }
+    return delay
+  })
   async function handle(req,res,next){
     const path = req.url.split('?')[0]
     if(!path.startsWith('/api/')) return next()
     const send = (status,value)=>{
       res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'})
       res.end(JSON.stringify(value))
+      if(req.method==="POST" && status===200 && value?.match)live.notify(value.id)
     }
     try {
       let body = {}
@@ -232,5 +287,5 @@ export function roomsApi(file,clock=Date.now){
       send(error.status || 500,{error:error.status?error.message:'Room service unavailable.'})
     }
   }
-  return {handle,close:()=>db.close()}
+  return {handle,attach:live.attach,close:()=>{live.close();return db.close()}}
 }

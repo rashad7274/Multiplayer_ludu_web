@@ -1,3 +1,5 @@
+import {WebSocket} from "ws"
+import {once} from "node:events"
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
@@ -284,4 +286,66 @@ test('accounts own their seats, record one result per game and exclude casual wi
   assert.equal(board[0].wins+board[1].wins,2)
   assert.ok(board.every(p=>p.games===2 && !p.username && !p.id))
   assert.deepEqual(await call(2,'account/leaders?mode=Classic'),[])
+})
+
+test('live rooms authenticate seats, push changes, revoke removed seats and schedule bots', {timeout:10000}, async t=>{
+  const api=roomsApi(':memory:')
+  const server=createServer((req,res)=>api.handle(req,res,()=>res.end()))
+  api.attach(server)
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  const origin='http://127.0.0.1:'+server.address().port
+  const tokens=Array.from({length:3},()=>randomBytes(24).toString('hex'))
+  const sockets=[]
+  t.after(async()=>{
+    for(const socket of sockets)socket.terminate()
+    await api.close()
+    await new Promise(resolve=>server.close(resolve))
+  })
+  async function post(seat,path,body){
+    const res=await fetch(origin+'/api/rooms'+path,{method:'POST',headers:{Authorization:'Bearer '+tokens[seat]},body:JSON.stringify(body)})
+    const data=await res.json()
+    assert.ok(res.ok,JSON.stringify(data))
+    return data
+  }
+  const room=await post(0,'',{})
+  const path='/'+room.id
+  function connect(seat){
+    const socket=new WebSocket(origin.replace('http:','ws:')+'/api/live',{origin})
+    sockets.push(socket)
+    socket.once('open',()=>socket.send(JSON.stringify({id:room.id,token:tokens[seat]})))
+    return socket
+  }
+  async function waitFor(socket,check){
+    for(;;){
+      const [raw]=await once(socket,'message')
+      const data=JSON.parse(raw.toString())
+      assert.equal(data.id,room.id)
+      assert.ok(data.players.every(p=>!('key' in p)&&!('account' in p)))
+      if(check(data))return data
+    }
+  }
+  const denied=connect(2)
+  const [code]=await once(denied,'close')
+  assert.equal(code,1008)
+  const host=connect(0)
+  await waitFor(host,s=>s.seat===0)
+  const joined=waitFor(host,s=>s.players.length===2)
+  await post(1,path+'/join',{})
+  let latest=await joined
+  const guest=connect(1)
+  await waitFor(guest,s=>s.seat===1)
+  const removed=once(guest,'close')
+  const act=(type,piece)=>post(0,path+'/action',{type,piece,version:latest.version})
+  latest=await act('kick',1)
+  assert.equal((await removed)[0],1008)
+  latest=await act('color',1)
+  latest=await act('addBot',1)
+  const played=waitFor(host,s=>!!s.match.lastRolls?.[1])
+  latest=await act('start')
+  const after=await played
+  assert.ok(after.version>latest.version)
+  host.close()
+  const resumed=await waitFor(connect(0),s=>s.version>=after.version)
+  assert.equal(resumed.seat,0)
+  assert.equal(resumed.match.lastRolls[1],after.match.lastRolls[1])
 })

@@ -1,3 +1,4 @@
+import {followRoom} from './realtime'
 import {difficulties} from './computer'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { colors, names, quadrant, teamName, won, type Match, type Options, type Player } from './rules'
@@ -7,7 +8,7 @@ import {avatars,AccountLinks} from './accounts'
 const emojis=['👏','😂','😮','🔥','😎','❤️']
 type Member={bot?:string,name:string,online:boolean,color:number,avatar:number,wants?:number,vote:boolean,reaction?:number}
 type Snapshot = {ranked:boolean,signedIn:boolean,id:string, seat:Player, remaining:number, players:Member[], ready:boolean, started:boolean, version:number, match:Match}
-export type Room = Snapshot & {busy:boolean, act:(type:'roll'|'move'|'rematch'|'react',piece?:number)=>void}
+export type Room = Snapshot & {live:boolean,busy:boolean, act:(type:'roll'|'move'|'rematch'|'react',piece?:number)=>void}
 
 function newKey(){
   return Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>n.toString(16).padStart(2,'0')).join('')
@@ -167,30 +168,22 @@ export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactN
     // Keep match identity stable across presence, clock and reaction updates.
     return {...old,players:data.players,remaining:data.remaining}
   }),[])
+  const [live,setLive]=useState(false)
   useEffect(()=>{
     if(!key)return
-    let live=true
-    let timer=0
-    async function sync(){
-      try{
-        const data=await request('/'+id,key)
-        if(live){accept(data);setError('')}
-      }catch(e){
-        if(!live)return
-        if(e instanceof Error && 'status' in e && e.status===401){setNeedsLogin(true);return}
+    return followRoom(id,key,()=>request('/'+id,key),
+      data=>{accept(data);setError('')},setLive,e=>{
+        if(e instanceof Error && 'status' in e && e.status===401){setNeedsLogin(true);return true}
         if(e instanceof Error && 'status' in e && e.status===403){
           setRemoved(true)
           sessionStorage.removeItem('ludu-active-room')
           localStorage.removeItem(storageKey(id))
           sessionStorage.removeItem(storageKey(id))
-          return
+          return true
         }
         setError(message(e))
-      }
-      if(live)timer=window.setTimeout(sync,document.hidden?2000:550)
-    }
-    void sync()
-    return ()=>{live=false;clearTimeout(timer)}
+        return e instanceof Error && 'status' in e && e.status===404
+      })
   },[id,key,accept])
   async function join(){
     if(lock.current)return
@@ -233,9 +226,9 @@ export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactN
   </section></main>
   if(removed)return <main className="lobby"><section className="players"><h1>Seat removed</h1><p>You no longer have a seat in this lobby.</p><a href="./">Main menu</a></section></main>
   const me=snapshot?.players[snapshot.seat]
-  if(snapshot?.started)return <>{actionError&&<div role="alert" className="networkMessage">{actionError}</div>}{error&&<div role="status" className="networkMessage">{error} · Reconnecting…</div>}{children({...snapshot,busy,act})}</>
+  if(snapshot?.started)return <>{actionError&&<div role="alert" className="networkMessage">{actionError}</div>}{error&&<div role="status" className="networkMessage">{error} · Reconnecting…</div>}{children({...snapshot,live,busy:busy||!!error,act})}</>
   return <main className="lobby"><section className="players onlineCard"><small>LUDU CLUB</small><h1>{snapshot?.match.teamUp?'Team Up · 2v2':snapshot?.match.options?.quick?'Quick game':'Private game'}</h1>
-    {snapshot?<><p>Room code</p><strong className="roomCode">{id}</strong>
+    {snapshot?<><p>Room code · {live?'Live':'Polling'}</p><strong className="roomCode">{id}</strong>
     <button className="restart" onClick={async()=>{try{await navigator.clipboard.writeText(id);setCopied(true)}catch{setError('Select the room code to copy it.')}}}>{copied?'Copied':'Copy code'}</button>
     {ruleLabel(snapshot.match.options)&&<p className="ruleLabel">{ruleLabel(snapshot.match.options)}</p>}
     <p className="rankingNote">{snapshot.ranked?'Ranked · All players signed in':snapshot.signedIn?'Casual · Counts toward your history only':'Guest · No account stats for this seat'}</p>

@@ -45,11 +45,11 @@ The host chooses the rules before creating the room. Everyone can see them in th
 
 ## Play with 2–4 friends in a room
 
-All players open the same game URL and select **Play with friends**. Enter a nickname or use the assigned color name. The host chooses **Create room** and shares the six-character room code. Friends choose **Join room** and enter the code. In the lobby, select **Edit nickname & avatar** to personalize your seat. Pick a free color, or select **Swap** on an occupied color. The other player can accept by selecting your color. Only the host can remove guests before play starts. Removal frees the seat and does not ban the guest from joining again. The host can start once two seats are filled, or wait for a third and fourth player. Starting locks the roster. Classic turns go clockwise from Magma to Canopy, Volt, Monsoon and back to Magma, skipping empty corners and finished players. Roll on your own turn and tap a highlighted guti. The server chooses the die result, validates moves, and saves each accepted change. Clients check for updates roughly twice per second.
+All players open the same game URL and select **Play with friends**. Enter a nickname or use the assigned color name. The host chooses **Create room** and shares the six-character room code. Friends choose **Join room** and enter the code. In the lobby, select **Edit nickname & avatar** to personalize your seat. Pick a free color, or select **Swap** on an occupied color. The other player can accept by selecting your color. Only the host can remove guests before play starts. Removal frees the seat and does not ban the guest from joining again. The host can start once two seats are filled, or wait for a third and fourth player. Starting locks the roster. Classic turns go clockwise from Magma to Canopy, Volt, Monsoon and back to Magma, skipping empty corners and finished players. Roll on your own turn and tap a highlighted guti. The server chooses the die result, validates moves, and saves each accepted change. The **Live** indicator means WebSocket updates are connected. **Polling** means the game is checking for changes over HTTP while it connects.
 
 Before starting, the host can use **Add computer** to fill open seats. Choose Easy, Medium or Hard for each bot. Bots can be removed and accept color swaps automatically. Only humans vote for rematches.
 
-Your own yard appears at the bottom right. Tap an emoji to react for three seconds. Each turn has 30 seconds for both rolling and moving. Bonus turns get a new clock. When time expires the server rolls if needed and uses Medium AI to choose a legal move. After 30 seconds without contact, further turns for an offline seat run at bot speed until that player reconnects. The first room request after expiry triggers this check, so a fully unattended room does not keep playing in the background.
+Your own yard appears at the bottom right. Tap an emoji to react for three seconds. Each turn has 30 seconds for both rolling and moving. Bonus turns get a new clock. When time expires the server rolls if needed and uses Medium AI to choose a legal move. After 30 seconds without contact, further turns for an offline seat run at bot speed until that player reconnects. The server schedules turns while anyone is connected. With polling, the first request after expiry triggers the check. A fully unattended room pauses until someone returns.
 
 Refresh the tab to resume your seat. From a new tab in the same browser profile, use **Join room** with the original code to rejoin. The private seat credential stays in that browser. An inactive connection shows as offline after about 18 seconds. Disconnected players keep their seats and the clock continues. On the results screen, each player can vote for a rematch or withdraw their vote. The next match starts when everyone agrees. **Main menu** returns to the game mode selection.
 
@@ -90,6 +90,18 @@ For pass-and-play, the browser saves piece positions, the current player, and th
 | `npx vite preview` | Serves the production build locally after a successful build. |
 
 The tests cover Quick wins, protected stacks, capture locks, custom rooms with computer seats, entering the board, turn ownership, captures, safe squares, exact finishes, victory, and each player’s last roll. The integration test plays a full match through the HTTP API with two, three, and four separate seats, including reconnection and duplicate-request checks.
+
+## Real-time multiplayer
+
+Clients subscribe to `/api/live` on the game origin. The browser uses WSS over HTTPS. Each connection sends its seat credential in the first frame. The server checks the seat and any linked account before sending a player-specific snapshot. Room actions still use versioned HTTP requests. Reconnection retrieves the latest state without replaying a roll or move.
+
+An active room shares a refresh timer. Moves, lobby changes, votes and reactions trigger updates, and the server schedules the next bot turn, turn timeout or reaction expiry. Idle connections receive a refresh at least every six seconds under normal conditions. The visible countdown runs locally.
+
+If the socket fails, the client polls every 1.1 seconds in the foreground or 4 seconds in the background. Socket retries back off to about 30 seconds. Returning to the tab or reconnecting to the network triggers another attempt.
+
+Use a single Node instance for immediate fan-out. If deploying behind a reverse proxy, forward WebSocket upgrades at `/api/live` and preserve the public Host and Origin. Separate instances share database state but do not share a push channel. Changes from another instance can take until the next refresh to appear.
+
+To verify, open one room in two browser profiles. Check that both show Live, then block WebSockets in one client and confirm the match continues through polling. Restore connectivity and check the seat and pending die. Run `npm test` for automated socket and room coverage.
 
 ## Host the online game
 

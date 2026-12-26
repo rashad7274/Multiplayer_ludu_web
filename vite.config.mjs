@@ -15,6 +15,7 @@ function offlineBuild(){
 }
 function attach(server){
   const rooms=roomsApi()
+  if(server.httpServer)rooms.attach(server.httpServer)
   server.middlewares.use(rooms.handle)
   server.httpServer?.once('close',rooms.close)
 }
