@@ -34,7 +34,7 @@ button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:3p
 .piece{
   position:relative;width:100%;aspect-ratio:1;padding:0;border:0;border-radius:50%;
   background:transparent;container-type:inline-size;color:white;line-height:1;
-  filter:drop-shadow(0 1px 1px #16122970);
+  filter:drop-shadow(1px 2px 1px #16122966);
 }
 .piece:before,.piece:after,.piece span{
   position:absolute;box-sizing:border-box;pointer-events:none;
@@ -43,17 +43,19 @@ button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:3p
 .piece:before{
   content:"";left:10%;bottom:5%;width:80%;height:32%;border-radius:50%;
   background:linear-gradient(90deg,var(--dark),var(--light) 26%,var(--ink) 55%,var(--dark));
-  box-shadow:inset 0 -2px 1px #0003;
+  box-shadow:inset 0 -2px 1px #0005,2px 2px 3px #14102b55;
 }
 .piece span{
   left:18%;bottom:17%;width:64%;height:76%;display:grid;place-items:center;
   padding-top:12%;border-radius:50% 50% 45% 45% / 84% 84% 16% 16%;
-  background:linear-gradient(100deg,var(--dark),var(--light) 25%,var(--ink) 48%,var(--dark) 96%);
+  background:radial-gradient(ellipse at 32% 36%,#fff8,transparent 16%),
+    linear-gradient(98deg,var(--dark),var(--light) 27%,var(--ink) 53%,var(--dark) 91%,var(--ink));
+  box-shadow:inset 0 3px 3px #0004,inset 0 -1px 1px #fff7;
   font-size:clamp(7px,36cqi,17px);font-weight:900;text-shadow:0 1px 2px #1b1829;
 }
 .piece:after{
   content:"";width:53%;height:53%;bottom:77%;left:23.5%;border-radius:50%;
-  background:radial-gradient(circle at 30% 23%,white 1%,var(--light) 15%,var(--ink) 42%,var(--dark) 78%);
+  background:radial-gradient(circle at 30% 23%,white 4%,var(--light) 14%,var(--ink) 42%,var(--dark) 74%,var(--ink) 92%);
 }
 .socket:has(.piece){background:transparent;border-color:transparent}
 .socket .piece{width:116%}
@@ -87,15 +89,42 @@ dialog{max-width:min(430px,90vw);padding:24px;border:1px solid #7384b4;border-ra
 .rollDie{display:grid;place-items:center;border:1px solid #7c82ab;background:#171e36;border-radius:11px;width:51px;height:49px;padding:0;cursor:default}
 .ready .rollDie{background:linear-gradient(#ffe6a1,#e6af55);border-color:#fff1be;cursor:pointer}
 .rollDie .die{width:32px;padding:5px;border-radius:7px;box-shadow:inset 0 1px 1px white,0 3px 0 #9393a9,0 4px 5px #20223d66}
-.ready .rollDie:hover .die{transform:translateY(-2px)}
-.spinning .die{animation:tumble .48s ease-in-out}
-@keyframes tumble{
-  0%{transform:rotate(0)}
-  30%{transform:translateY(-7px) rotate(85deg) scale(.93)}
-  70%{transform:translateY(-3px) rotate(225deg)}
-  100%{transform:rotate(360deg)}
+.rollDie{perspective:180px}
+.cube{position:relative;width:32px;height:32px;transform-style:preserve-3d;transform:translateZ(-16px)}
+.cube .die{position:absolute;inset:0;backface-visibility:hidden;transform:var(--side) translateZ(16px)}
+.cube .die:first-child{--side:rotateY(0deg)}
+.cube .die:nth-child(2){--side:rotateY(90deg)}
+.cube .die:nth-child(3){--side:rotateX(90deg)}
+.cube .die:nth-child(4){--side:rotateY(-90deg)}
+.cube .die:nth-child(5){--side:rotateX(-90deg)}
+.cube .die:last-child{--side:rotateY(180deg)}
+.spinning .cube .die{border-radius:4px;box-shadow:inset 0 0 4px #989ab8}
+.current .playerChip{box-shadow:0 0 0 3px var(--ink),0 0 10px var(--light)}
+@media(prefers-reduced-motion:no-preference){
+  .current .playerChip{animation:beacon 1s ease-in-out infinite alternate}
+  .piece.legal{animation:glow .8s ease-in-out infinite alternate}
+  .spinning .cube{animation:tumble .48s ease-in-out}
+  .ready .rollDie:hover .cube{transform:translateY(-2px) translateZ(-16px)}
 }
-@media(prefers-reduced-motion:reduce){.spinning .die{animation:none}}
+@keyframes beacon{to{box-shadow:0 0 0 2px var(--ink),0 0 0 5px #fff6;transform:scale(.88)}}
+@keyframes glow{to{filter:drop-shadow(0 0 4px #ffae00) brightness(1.18)}}
+@keyframes tumble{
+  from{transform:translateZ(-16px) rotateX(-360deg) rotateY(-360deg)}
+  45%{transform:translateY(-10px) translateZ(-8px) rotateX(-155deg) rotateY(-125deg)}
+  to{transform:translateZ(-16px) rotateX(0deg) rotateY(0deg)}
+}
+.homeBurst{position:absolute;top:50%;left:50%;z-index:6;white-space:nowrap;color:#ffe358;
+  text-shadow:0 2px 2px #201437,0 0 5px #201437;font-size:clamp(16px,4vw,30px);
+  pointer-events:none;animation:homePop .52s both}
+@keyframes homePop{
+  from{opacity:0;transform:translate(-50%,-50%) scale(.4)}
+  35%,75%{opacity:1;transform:translate(-50%,-130%) scale(1)}
+  to{opacity:0;transform:translate(-50%,-190%)}
+}
+.confetti{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:10}
+.confetti i{position:absolute;top:-18px;width:8px;height:14px;animation:fall linear both}
+@keyframes fall{to{transform:translate(5vw,110vh) rotateX(720deg) rotateZ(550deg)}}
+@media(prefers-reduced-motion:reduce){.confetti,.homeBurst{display:none}}
 @media(max-width:740px){.turnTop{justify-content:flex-start}.rollDie{width:46px;height:44px}}
 
 .matchMessage{margin:0 0 12px;color:#e0e5fa}
