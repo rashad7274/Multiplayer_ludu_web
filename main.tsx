@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {createRoot} from 'react-dom/client'
 import {colors, displayMessage, target, stepTo, onTrack, homeLocked, type Options, fresh, move, names, places, pieceOwner, teams, teamName, standings, quadrant, roll, safe, square, won, type Player, type Match} from './rules'
 import {ruleLabel, Badge, Reactions, GameMenu, OnlineRoom, type Room} from './online'
+import {AccountPage,recordDeviceGame} from './accounts'
 import './style.css'
 import {enabled,play,silence,toggleSound} from './sound'
 
@@ -201,6 +202,14 @@ function Game({room,level,count=2,color=0,options={},suffix=''}:{options?:Option
   },[room?.match,s,travel,rolling])
   const finished=won(s)
   useEffect(()=>{if(!finished)celebrate.current=true},[finished])
+  const previouslyFinished=useRef(finished)
+  useEffect(()=>{
+    if(!room && finished && !previouslyFinished.current){
+      recordDeviceGame({finished:Date.now(),mode:s.options?.quick?'Quick':'Classic',
+        winner:standings(s)[0]+offset,count,opponent:level?'CPU · '+level:'Pass & play'})
+    }
+    previouslyFinished.current=finished
+  },[s,finished,room,level,offset,count])
   const computerTurn=!!level && s.player!==human && !finished
   const controlsEnabled=room ? room.seat===s.player && !room.busy && room.match===s : !computerTurn
   useEffect(()=>{
@@ -338,6 +347,7 @@ function App(){
     window.addEventListener('hashchange',sync)
     return ()=>window.removeEventListener('hashchange',sync)
   },[])
+  if(route==="#leaders"||route==="#profile")return <AccountPage leaders={route==="#leaders"}/>
   if(roomId)return <OnlineRoom id={roomId}>{room=><Game room={room}/>}</OnlineRoom>
   const [path,params]=route.split('?')
   const flags=new URLSearchParams(params)

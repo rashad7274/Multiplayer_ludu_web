@@ -1,5 +1,6 @@
 import { randomInt, createHash } from 'node:crypto'
 import { computerChoice, difficulties } from '../computer.ts'
+import { accounts } from './accounts.mjs'
 import { roomDatabase } from './database.mjs'
 import { fresh, move, roll, won, names, quadrant } from '../rules.ts'
 
@@ -8,6 +9,7 @@ function fail(status,message){ throw Object.assign(new Error(message),{status}) 
 
 export function roomsApi(file,clock=Date.now){
   const db=roomDatabase(file)
+  const account=accounts(db,clock)
   const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   const insert=db.prepare(`INSERT INTO ${db.rooms}(id,host,version,state,updated,roster) VALUES(?,?,0,?,?,?) ON CONFLICT(id) DO NOTHING`)
   const read = db.prepare(`SELECT * FROM ${db.rooms} WHERE id=?`)
@@ -33,7 +35,7 @@ export function roomsApi(file,clock=Date.now){
     return match
   }
   const saveRoster=db.prepare(`UPDATE ${db.rooms} SET roster=?,state=?,version=version+1,updated=?,started=? WHERE id=? AND version=?`)
-  const saveMove=db.prepare(`UPDATE ${db.rooms} SET state=?,version=version+1,updated=? WHERE id=? AND version=?`)
+  const saveMove=`UPDATE ${db.rooms} SET state=?,version=version+1,updated=? WHERE id=? AND version=?`
   const presence=db.prepare(`SELECT seat,seen FROM ${db.presence} WHERE room=?`)
   const botDelay=1600
   function deadline(row,player,lastSeen){
@@ -58,7 +60,7 @@ export function roomsApi(file,clock=Date.now){
       const choice=computerChoice(result,actor.bot || 'Medium',null)
       if(choice!==null)result=move(result,choice)
     }
-    await saveMove.run(JSON.stringify(result),clock(),row.id,row.version)
+    await account.save({...row,updated:clock()},rosterOf(row),result,saveMove)
     return read.get(row.id)
   }
   const heartbeat=db.prepare(`INSERT INTO ${db.presence} VALUES(?,?,?) ON CONFLICT(room,seat) DO UPDATE SET seen=excluded.seen WHERE excluded.seen-presence.seen>=4000`)
@@ -76,7 +78,7 @@ export function roomsApi(file,clock=Date.now){
     const match=JSON.parse(row.state)
     const actor=roster[match.player]
     const remaining=row.started?Math.max(0,deadline(row,actor,seen.get(actor.slot))-now):30000
-    return {id:row.id,seat,players,remaining,ready:players.length>=(match.teamUp?4:2),started:!!row.started,version:row.version,match}
+    return {id:row.id,seat,players,remaining,ranked:roster.every(p=>!!p.account),signedIn:!!roster[seat].account,ready:players.length>=(match.teamUp?4:2),started:!!row.started,version:row.version,match}
   }
   async function handle(req,res,next){
     const path = req.url.split('?')[0]
@@ -86,12 +88,6 @@ export function roomsApi(file,clock=Date.now){
       res.end(JSON.stringify(value))
     }
     try {
-      const route = /^\/api\/rooms(?:\/([a-f0-9]{24}|[A-HJ-NP-Z2-9]{6})(?:\/(join|action))?)?$/.exec(path)
-      if(!route) fail(404,'Unknown room address.')
-      const [,id,operation] = route
-      const token = /^Bearer ([a-f0-9]{48})$/.exec(req.headers.authorization || '')?.[1]
-      if(!token) fail(401,'A room seat is required.')
-      const key = hash(token)
       let body = {}
       if(req.method === 'POST'){
         let raw=''
@@ -102,6 +98,18 @@ export function roomsApi(file,clock=Date.now){
         try{body=JSON.parse(raw || '{}')}catch{fail(400,'Invalid request.')}
         if(!body || typeof body!=='object') fail(400,'Invalid request.')
       }
+      if(path==='/api/account'||path.startsWith('/api/account/'))return await account.handle(req,res,path,body,send)
+      const route = /^\/api\/rooms(?:\/([a-f0-9]{24}|[A-HJ-NP-Z2-9]{6})(?:\/(join|action))?)?$/.exec(path)
+      if(!route) fail(404,'Unknown room address.')
+      const [,id,operation] = route
+      const token = /^Bearer ([a-f0-9]{48})$/.exec(req.headers.authorization || '')?.[1]
+      if(!token) fail(401,'A room seat is required.')
+      const key = hash(token)
+      async function participant(roster){
+        const user=await account.current(req)
+        if(user && roster.some(p=>p.account===user.id))fail(409,'This account already has a seat in this room.')
+        return {...member(key,body.name||user?.name,roster,user?.avatar??body.avatar),account:user?.id}
+      }
       if(!id && req.method==='POST'){
         await db.prepare(`DELETE FROM ${db.rooms} WHERE updated < ?`).run(clock()-7*86400000)
         const options=body.options??{}
@@ -109,10 +117,11 @@ export function roomsApi(file,clock=Date.now){
           !['blocks','requireCapture','quick'].includes(k)||typeof v!=='boolean'))fail(400,'Invalid match rules.')
         if(options.quick && body.teamUp===true)fail(400,'Choose Quick or Team Up.')
         const initial=fresh(body.teamUp===true?4:2,body.teamUp===true,options)
+        const host=await participant([])
         let roomId
         do{
           roomId=Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join('')
-        }while(!(await insert.run(roomId,key,JSON.stringify(initial),clock(),JSON.stringify([member(key,body.name,[],body.avatar)]))).changes)
+        }while(!(await insert.run(roomId,key,JSON.stringify(initial),clock(),JSON.stringify([host]))).changes)
         return send(201,await snapshot(await read.get(roomId),0))
       }
       if(!id) fail(405,'Create a room first.')
@@ -124,13 +133,15 @@ export function roomsApi(file,clock=Date.now){
         if(row.started) fail(409,'This game has already started.')
         if(roster.length>=4) fail(409,'All four seats are taken.')
         seat=roster.length
-        roster.push(member(key,body.name,roster,body.avatar))
+        roster.push(await participant(roster))
         const joined=await db.prepare(`UPDATE ${db.rooms} SET roster=?, version=version+1, updated=? WHERE id=? AND started=0 AND version=?`).run(JSON.stringify(roster),clock(),id,row.version)
         if(!joined.changes) fail(409,'The lobby changed. Please join again.')
         row=await read.get(id)
       }
       seat=rosterOf(row).findIndex(p=>p.key===key)
       if(seat===-1) fail(403,'This browser does not have a seat in this room.')
+      const linked=rosterOf(row)[seat].account
+      if(linked && (await account.current(req))?.id!==linked)fail(401,'Sign in with the account that joined this room.')
       row=await timeout(row,seat)
       roster=rosterOf(row)
       seat=roster.findIndex(p=>p.key===key)
@@ -210,7 +221,7 @@ export function roomsApi(file,clock=Date.now){
       if(body.type==='roll') result=roll(state,randomInt(1,7))
       else if(body.type==='move') result=move(state,body.piece)
       if(!result || result===state) fail(409,'That move is unavailable.')
-      const saved=await saveMove.run(JSON.stringify(result),result.die?row.updated:clock(),id,row.version)
+      const saved=await account.save(row,roster,result,saveMove)
       if(!saved.changes) fail(409,'The room changed. Syncing the board.')
       send(200,await snapshot(await read.get(id),seat))
     }catch(error){

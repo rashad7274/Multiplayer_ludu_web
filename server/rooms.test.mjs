@@ -212,3 +212,76 @@ test('custom rooms run multiple bots, recover disconnected seats, and rematch wi
   assert.ok(room.match.pieces.every(row=>row[0]===0))
   assert.equal(room.match.unlocked,undefined)
 })
+
+test('accounts own their seats, record one result per game and exclude casual wins from rankings',async t=>{
+  const api=roomsApi(':memory:')
+  const server=createServer((req,res)=>api.handle(req,res,()=>res.end()))
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  t.after(async()=>{server.close();await api.close()})
+  const root='http://127.0.0.1:'+server.address().port+'/api/'
+  const clients=Array.from({length:3},()=>({key:randomBytes(24).toString('hex'),cookie:''}))
+  async function call(i,path,body,status=200){
+    const client=clients[i]
+    const res=await fetch(root+path,{method:body?'POST':'GET',
+      headers:{Authorization:'Bearer '+client.key,Cookie:client.cookie,'X-Ludu':'1','Content-Type':'application/json'},
+      body:body&&JSON.stringify(body)})
+    const data=await res.json()
+    assert.equal(res.status,status,JSON.stringify(data))
+    const cookie=res.headers.get('set-cookie')
+    if(cookie){
+      assert.match(cookie,/HttpOnly/)
+      client.cookie=cookie.split(';')[0]
+    }
+    return data
+  }
+  const account={username:'player_1',password:randomBytes(18).toString('hex'),name:'Penguin',avatar:7}
+  await call(0,'account/history',undefined,401)
+  await call(0,'account/register',{...account,password:'short'},400)
+  await call(0,'account/register',account)
+  await call(1,'account/register',account,409)
+  await call(1,'account/register',{...account,username:'player_2',name:'Tiger',avatar:0})
+  const cookie=clients[0].cookie
+  await call(0,'account/logout',{})
+  clients[0].cookie=cookie
+  assert.equal(await call(0,'account'),null)
+  await call(0,'account/login',{...account,password:account.password+'x'},401)
+  await call(0,'account/login',account)
+  await call(0,'account/profile',{name:'Panda',avatar:1})
+  for(const ranked of [true,false]){
+    let room=await call(0,'rooms',{options:{quick:true}},201)
+    const path='rooms/'+room.id
+    assert.equal(room.players[0].name,'Panda')
+    assert.equal(room.players[0].avatar,1)
+    assert.ok(!JSON.stringify(room).includes('player_1'))
+    clients[2].cookie=clients[0].cookie
+    await call(2,path+'/join',{},409)
+    clients[2].cookie=''
+    const guest=ranked?1:2
+    room=await call(guest,path+'/join',{})
+    const act=async (i,type,piece)=>call(i,path+'/action',{version:room.version,type,piece})
+    room=await act(0,'start')
+    for(let round=0;round<2;round++){
+      for(let step=0;step<3000&&!won(room.match);step++){
+        const {player,pieces,die}=room.match
+        const piece=pieces[player].findIndex(n=>destination(n,die)!==null)
+        room=await act(player?guest:0,die?'move':'roll',piece)
+      }
+      assert.ok(won(room.match))
+      await call(0,path)
+      await call(guest,path)
+      room=await act(0,'rematch')
+      room=await act(guest,'rematch')
+    }
+  }
+  const first=await call(0,'account/history')
+  const second=await call(1,'account/history')
+  assert.equal(first.games,4)
+  assert.equal(first.ranked,2)
+  assert.equal(second.games,2)
+  assert.equal(first.history.length,4)
+  const board=await call(2,'account/leaders?mode=Quick')
+  assert.equal(board.length,2)
+  assert.equal(board[0].wins+board[1].wins,2)
+  assert.ok(board.every(p=>p.games===2 && !p.username && !p.id))
+  assert.deepEqual(await call(2,'account/leaders?mode=Classic'),[])
+})

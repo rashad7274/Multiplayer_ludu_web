@@ -13,6 +13,16 @@ npm run dev
 
 Open the local URL printed by Vite, usually `http://localhost:5173`. To play on a phone, run `npm run dev -- --host 0.0.0.0` and open Vite’s **Network** URL on the phone while connected to the same trusted Wi-Fi network. Open the same Network URL on each phone.
 
+## Accounts and match history
+
+Use **Profile / Sign in** on the main menu to create a username and password, choose a public nickname and avatar, or sign in. Guests can still play. Keep your password in a password manager. This version has no email or password recovery. The server uses scrypt password hashes and 14-day HttpOnly sessions. Sign out on shared devices.
+
+Sign in **before** creating or joining a room. Leave the nickname blank to use your profile. Editing a lobby nickname only changes that room. Each account gets one seat per room. To resume a seat, use the same browser and account. A guest seat stays a guest for that room.
+
+- **My profile** shows completed online games, wins, win rate, ranked game count and paginated history. A Team Up win counts for both teammates. Each rematch counts separately. Old rooms have no retroactive results.
+- **Leaderboard** lists the top 50 by wins, breaking ties by fewer games. Select All, Classic, Quick or Team Up. The server records a ranked game only if every seat belongs to a signed-in player. Games including a guest or computer count toward personal stats only. A disconnected player keeps their original seat.
+- **Games on this device** lists the 50 most recent solo and pass-and-play results. Anyone using that browser profile can see them. Clearing site data removes them.
+
 ## Match modes and custom rules
 
 Choose **Classic** or **Quick** in pass-and-play, Play vs Computer, or when creating a room. Team Up is a separate four-seat online mode. Classic keeps the original rules unless you change them. Each local rule combination has a separate save.
@@ -74,6 +84,10 @@ The tests cover Quick wins, protected stacks, capture locks, custom rooms with c
 ## Host the online game
 
 Use a Node web service such as Render for the app and Supabase Postgres for multiplayer data. Build with `npm ci && npm run build` and start with `npm start`. The web service listens on `PORT` (default 3000). GitHub auto-deploys can update the game at the same URL while Supabase keeps the rooms and pending moves.
+
+### Upgrade an existing Render deployment
+
+Before deploying Phase 11, run the full [schema.sql](supabase/schema.sql) in the existing Supabase project's SQL Editor. It adds `ludu.players`, `ludu.sessions` and `ludu.results` and keeps existing rooms. Use the same database role as the original schema. No new environment variables are needed. Accounts use the game's own login service backed by Postgres. Supabase Auth is not required. Deploy the frontend and server together, then test registration and a completed Quick room with two separate browser profiles. Use HTTPS for the live site.
 
 ### Connect Supabase
 

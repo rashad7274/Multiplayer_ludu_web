@@ -2,10 +2,10 @@ import {difficulties} from './computer'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { colors, names, quadrant, teamName, won, type Match, type Options, type Player } from './rules'
 
-export const avatars=['🐯','🐼','🦊','🐸','🦁','🐨','🐵','🐧']
+import {avatars,AccountLinks} from './accounts'
 const emojis=['👏','😂','😮','🔥','😎','❤️']
 type Member={bot?:string,name:string,online:boolean,color:number,avatar:number,wants?:number,vote:boolean,reaction?:number}
-type Snapshot = {id:string, seat:Player, remaining:number, players:Member[], ready:boolean, started:boolean, version:number, match:Match}
+type Snapshot = {ranked:boolean,signedIn:boolean,id:string, seat:Player, remaining:number, players:Member[], ready:boolean, started:boolean, version:number, match:Match}
 export type Room = Snapshot & {busy:boolean, act:(type:'roll'|'move'|'rematch'|'react',piece?:number)=>void}
 
 function newKey(){
@@ -68,12 +68,13 @@ export function GameMenu({onRoom}:{onRoom:(id:string)=>void}){
       <button onClick={()=>setScreen('friends')}>Play with friends<small>Online · Classic, Quick or 2v2</small></button>
       <button onClick={()=>setScreen('computer')}>Play vs Computer<small>Solo · Three difficulty levels</small></button>
       <button onClick={()=>setScreen('local')}>Pass &amp; play<small>One device · 2–4 players</small></button>
+      <AccountLinks/>
     </section>
   </main>
   const titles={computer:'Play vs Computer',local:'Pass & play',friends:'Play with friends',join:'Join room'}
   return <main className="lobby"><section className="players onlineCard menuCard">
     <h1>{titles[screen]}</h1>
-    {(screen==='friends'||screen==='join')&&<label>Your nickname<input maxLength={24} value={nickname} onChange={e=>setNickname(e.target.value)} placeholder="Your name" autoComplete="nickname"/></label>}
+    {(screen==='friends'||screen==='join')&&<label>Your nickname<input maxLength={24} value={nickname} onChange={e=>setNickname(e.target.value)} placeholder="Profile name or guest nickname" autoComplete="nickname"/></label>}
     {screen!=='join'&&<>
       <fieldset className="mode matchType"><legend>{screen==='friends'?'New room mode':'Match mode'}</legend>
         <label><input type="radio" checked={!quick&&!teamUp} onChange={()=>{setQuick(false);setTeamUp(false)}}/> Classic</label>
@@ -151,6 +152,7 @@ export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactN
     const timer=setTimeout(()=>setActionError(''),4000)
     return ()=>clearTimeout(timer)
   },[actionError])
+  const [needsLogin,setNeedsLogin]=useState(false)
   const [removed,setRemoved]=useState(false)
   const [copied,setCopied]=useState(false)
   const lock=useRef(false)
@@ -171,6 +173,7 @@ export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactN
         if(live){accept(data);setError('')}
       }catch(e){
         if(!live)return
+        if(e instanceof Error && 'status' in e && e.status===401){setNeedsLogin(true);return}
         if(e instanceof Error && 'status' in e && e.status===403){
           setRemoved(true)
           sessionStorage.removeItem('ludu-active-room')
@@ -219,6 +222,11 @@ export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactN
     }catch(e){setActionError(message(e));return false}
     finally{lock.current=false;setBusy(false)}
   }
+  if(needsLogin)return <main className="lobby"><section className="players">
+    <p>Sign in with the account that joined this room, then reopen the room code.</p>
+    <a href="#profile" onClick={()=>sessionStorage.removeItem('ludu-active-room')}>Sign in</a>
+    <a className="menuBack" href="./" onClick={()=>sessionStorage.removeItem('ludu-active-room')}>Main menu</a>
+  </section></main>
   if(removed)return <main className="lobby"><section className="players"><h1>Seat removed</h1><p>You no longer have a seat in this lobby.</p><a href="./">Main menu</a></section></main>
   const me=snapshot?.players[snapshot.seat]
   if(snapshot?.started)return <>{actionError&&<div role="alert" className="networkMessage">{actionError}</div>}{error&&<div role="status" className="networkMessage">{error} · Reconnecting…</div>}{children({...snapshot,busy,act})}</>
@@ -226,6 +234,7 @@ export function OnlineRoom({id,children}:{id:string,children:(room:Room)=>ReactN
     {snapshot?<><p>Room code</p><strong className="roomCode">{id}</strong>
     <button className="restart" onClick={async()=>{try{await navigator.clipboard.writeText(id);setCopied(true)}catch{setError('Select the room code to copy it.')}}}>{copied?'Copied':'Copy code'}</button>
     {ruleLabel(snapshot.match.options)&&<p className="ruleLabel">{ruleLabel(snapshot.match.options)}</p>}
+    <p className="rankingNote">{snapshot.ranked?'Ranked · All players signed in':snapshot.signedIn?'Casual · Counts toward your history only':'Guest · No account stats for this seat'}</p>
     <h2>Players · {snapshot.players.length}/4</h2>
     {snapshot.players.map((p,i)=><div className={'row member '+colors[p.color]} key={i}>
       <Badge member={p}/><i className="playerChip"/>
